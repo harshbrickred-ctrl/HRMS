@@ -7,6 +7,7 @@ import { EssAssetFaultPage } from './ess/pages/EssAssetFaultPage';
 import { EssAssetHistoryPage } from './ess/pages/EssAssetHistoryPage';
 import { EssAssetLostPage } from './ess/pages/EssAssetLostPage';
 import { EssAssetReportsPage } from './ess/pages/EssAssetReportsPage';
+import { BulletinPage } from './ess/pages/BulletinPage';
 import { EssAssetsPage } from './ess/pages/EssAssetsPage';
 import { EssAttendancePage } from './ess/pages/EssAttendancePage';
 import { EssDocumentsPage } from './ess/pages/EssDocumentsPage';
@@ -114,6 +115,7 @@ export default function App() {
               <Route path="permissions" element={<EssPermissionsPage />} />
               <Route path="salary" element={<EssSalaryPage />} />
               <Route path="reimbursements" element={<ReimbursementPage />} />
+              <Route path="bulletin" element={<BulletinPage />} />
               <Route path="notifications" element={<EssNotificationsPage />} />
               <Route path="settings" element={<EssSettingsPage />} />
               <Route path="helpdesk" element={<EssHelpdeskPage />} />
@@ -145,6 +147,7 @@ export default function App() {
               <Route path="attendance" element={<HrAttendanceAdminPage />} />
               <Route path="salary" element={<HrSalaryPage />} />
               <Route path="tax" element={<HrTaxPage />} />
+              <Route path="bulletin" element={<BulletinPage />} />
               <Route path="documents" element={<HrDocumentsPage />} />
               <Route path="workflows" element={<HrWorkflowsPage />} />
             </Route>

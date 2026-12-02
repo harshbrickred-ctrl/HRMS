@@ -18,6 +18,7 @@ export type NavIconId =
   | 'permissions'
   | 'salary'
   | 'notifications'
+  | 'bulletin'
   | 'helpdesk'
   | 'assets'
   | 'overview'
@@ -112,6 +113,7 @@ const NAV_SECTIONS: NavSection[] = [
     emphasis: 'subtle',
     roles: [],
     items: [
+      { to: '/ess/bulletin', label: 'Bulletin', icon: 'bulletin' },
       { to: '/ess/documents', label: 'My Document', icon: 'documents' },
       { to: '/ess/assets', label: 'My Assets', icon: 'assets' },
       { to: '/ess/people', label: 'People', icon: 'people' },
@@ -207,6 +209,7 @@ const NAV_SECTIONS: NavSection[] = [
     emphasis: 'clear',
     roles: [...HR_ROLES],
     items: [
+      { to: '/hr/bulletin', label: 'Bulletin', icon: 'bulletin' },
       { to: '/hr/documents', label: 'Document Center', icon: 'hrDocuments' },
       { to: '/hr/tax', label: 'Tax reviews', icon: 'salary' },
       { to: '/hr/workflows', label: 'Workflows', icon: 'workflows' },

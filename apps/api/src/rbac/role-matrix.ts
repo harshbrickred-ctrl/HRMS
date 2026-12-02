@@ -132,6 +132,7 @@ export const PERMISSIONS: { code: string; description: string }[] = [
   { code: 'assets.self', description: 'View currently assigned assets and raise asset tickets' },
   { code: 'assets.manage', description: 'Manage the asset register, categories, assignments, and history' },
   { code: 'assets.tickets.manage', description: 'Handle asset issues, queries, and new-asset requests' },
+  { code: 'bulletin.manage', description: 'Post, edit, and remove company bulletin notices' },
 ];
 
 const SELF = ['attendance.self', 'leave.self', 'helpdesk.self', 'payslip.self', 'tax.self', 'assets.self'] as const;
@@ -171,6 +172,7 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'payslip.self',
     'tax.self',
     'assets.self',
+    'bulletin.manage',
   ],
   HRH: [
     'rbac.read',
@@ -195,6 +197,7 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'assets.self',
     'assets.manage',
     'assets.tickets.manage',
+    'bulletin.manage',
   ],
   HRBP: [
     'hr.manage',

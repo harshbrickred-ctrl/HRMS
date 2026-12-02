@@ -56,6 +56,7 @@ model Tenant {
   assetStatusHistory   AssetStatusHistory[]
   assetRequests        AssetRequest[]
   assetMaintenance     AssetMaintenance[]
+  bulletins            Bulletin[]
 }
 
 model User {
@@ -74,6 +75,7 @@ model User {
   passwordResets PasswordResetOtp[]
   employee       Employee?
   notifications  Notification[]
+  bulletins      Bulletin[]
   assetCategoriesCreated AssetCategory[] @relation("AssetCategoryCreatedBy")
   assetCategoriesUpdated AssetCategory[] @relation("AssetCategoryUpdatedBy")
   assetsCreated  Asset[]            @relation("AssetCreatedBy")
@@ -237,6 +239,25 @@ model Employee {
   employeeCode String
   firstName    String
   lastName     String
+  dateOfBirth  DateTime?          @db.Date
+  joinedOn     DateTime?          @db.Date
+  gender                 String             @default("")
+  aadhaarNumber          String             @default("")
+  mobileNumber           String             @default("")
+  emergencyContactName   String             @default("")
+  emergencyContactNumber String             @default("")
+  fatherName             String             @default("")
+  spouseName             String             @default("")
+  allowSelfFill          Boolean            @default(false)
+  project                String             @default("")
+  level                  String             @default("")
+  panNumber              String             @default("")
+  includePf              Boolean            @default(false)
+  pfNumber               String             @default("")
+  uanNumber              String             @default("")
+  pfExcessContribution   Int                @default(0)
+  includeEsi             Boolean            @default(false)
+  includeLwf             Boolean            @default(false)
   designation       String             @default("")
   photo             String             @default("")
   bankName          String             @default("")
@@ -279,10 +300,31 @@ model Employee {
   assetRequests AssetRequest[] @relation("AssetRequestFor")
   assetRequestsToApprove AssetRequest[] @relation("AssetRequestManager")
   assetRequestsToApproveAsHead AssetRequest[] @relation("AssetRequestHead")
+  insurances    EmployeeInsurance[]
 
   @@unique([tenantId, employeeCode])
   @@index([tenantId])
   @@index([managerId])
+}
+
+model EmployeeInsurance {
+  id            String   @id @default(cuid())
+  tenantId      String
+  employeeId    String
+  insuranceType String
+  name          String
+  relationship  String
+  provider      String
+  policyNo      String
+  sumAssured    Int
+  issueDate     DateTime @db.Date
+  expiryDate    DateTime @db.Date
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([employeeId])
 }
 
 model LeaveBalance {
@@ -351,6 +393,22 @@ model Notification {
 
   @@index([tenantId, userId, createdAt])
   @@index([userId, readAt])
+}
+
+model Bulletin {
+  id         String   @id @default(cuid())
+  tenantId   String
+  authorId   String
+  title      String
+  category   String
+  content    String
+  noticeDate DateTime @db.Date
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, noticeDate])
 }
 
 enum HelpdeskTicketStatus {

@@ -22,6 +22,7 @@ import type {
   CreateTeamDto,
   NameDto,
   UpdateEmployeeDto,
+  InsuranceDto,
   UpdateLeaveBalancesDto,
   UpdateTeamDto,
 } from './dto/hr.dto';
@@ -45,6 +46,7 @@ const employeeInclude = {
       uploadedAt: true,
     },
   },
+  insurances: { orderBy: { expiryDate: 'desc' as const } },
   salaryStructure: {
     select: {
       monthlyGross: true,
@@ -66,6 +68,41 @@ type EmployeeRow = Prisma.EmployeeGetPayload<{ include: typeof employeeInclude }
 
 function available(entitled: number, used: number, pending: number) {
   return entitled - used - pending;
+}
+
+function calendarDate(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new BadRequestException('Date is not valid.');
+  }
+  return date;
+}
+
+function dateOnly(value: Date | null) {
+  return value ? value.toISOString().slice(0, 10) : null;
+}
+
+const CELEBRATION_DAYS = 30;
+
+function upcomingOccurrence(stored: Date, today: Date) {
+  const [year, month, day] = stored.toISOString().slice(0, 10).split('-').map(Number);
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const end = new Date(start);
+  end.setDate(end.getDate() + CELEBRATION_DAYS);
+  let next = new Date(start.getFullYear(), month - 1, day);
+  if (next.getMonth() !== month - 1) next = new Date(start.getFullYear(), 1, 28);
+  if (next < start) {
+    next = new Date(start.getFullYear() + 1, month - 1, day);
+    if (next.getMonth() !== month - 1) next = new Date(start.getFullYear() + 1, 1, 28);
+  }
+  if (next > end) return null;
+  return { date: next, years: next.getFullYear() - year };
+}
+
+function isoDay(value: Date) {
+  const month = String(value.getMonth() + 1).padStart(2, '0');
+  const day = String(value.getDate()).padStart(2, '0');
+  return `${value.getFullYear()}-${month}-${day}`;
 }
 
 function blankToNull(value: string | null | undefined) {
@@ -112,6 +149,47 @@ function bankData(dto: PayInput, required: boolean) {
     throw new BadRequestException('Enter the bank account number, 9 to 18 digits.');
   }
   return { bankName, ifscCode, bankAccountNumber };
+}
+
+function profileData(dto: {
+  gender?: string;
+  aadhaarNumber?: string | null;
+  mobileNumber?: string | null;
+  emergencyContactName?: string;
+  emergencyContactNumber?: string | null;
+  fatherName?: string;
+  spouseName?: string;
+  allowSelfFill?: boolean;
+  project?: string;
+  level?: string;
+  panNumber?: string | null;
+  includePf?: boolean;
+  pfNumber?: string;
+  uanNumber?: string | null;
+  pfExcessContribution?: number;
+  includeEsi?: boolean;
+  includeLwf?: boolean;
+}) {
+  const includePf = Boolean(dto.includePf);
+  return {
+    gender: (dto.gender ?? '').trim(),
+    aadhaarNumber: (dto.aadhaarNumber ?? '').replace(/\s/g, ''),
+    mobileNumber: (dto.mobileNumber ?? '').replace(/\s/g, ''),
+    emergencyContactName: (dto.emergencyContactName ?? '').trim(),
+    emergencyContactNumber: (dto.emergencyContactNumber ?? '').replace(/\s/g, ''),
+    fatherName: (dto.fatherName ?? '').trim(),
+    spouseName: (dto.spouseName ?? '').trim(),
+    allowSelfFill: Boolean(dto.allowSelfFill),
+    project: (dto.project ?? '').trim(),
+    level: (dto.level ?? '').trim(),
+    panNumber: (dto.panNumber ?? '').trim().toUpperCase(),
+    includePf,
+    pfNumber: includePf ? (dto.pfNumber ?? '').trim() : '',
+    uanNumber: includePf ? (dto.uanNumber ?? '').replace(/\s/g, '') : '',
+    pfExcessContribution: includePf ? Math.max(0, Math.round(Number(dto.pfExcessContribution) || 0)) : 0,
+    includeEsi: Boolean(dto.includeEsi),
+    includeLwf: Boolean(dto.includeLwf),
+  };
 }
 
 function payAmounts(dto: PayInput, required: boolean) {
@@ -309,6 +387,46 @@ export class HrService {
     }));
   }
 
+  async celebrations(tenantId: string) {
+    const today = new Date();
+    const rows = await this.prisma.employee.findMany({
+      where: { tenantId, user: { status: 'ACTIVE' } },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        designation: true,
+        photo: true,
+        dateOfBirth: true,
+        joinedOn: true,
+      },
+    });
+    const birthdays = [];
+    const anniversaries = [];
+    for (const row of rows) {
+      const name = `${row.firstName} ${row.lastName}`.trim();
+      const person = { id: row.id, name, designation: row.designation, photo: row.photo };
+      if (row.dateOfBirth) {
+        const next = upcomingOccurrence(row.dateOfBirth, today);
+        if (next && next.years >= 1) {
+          birthdays.push({ ...person, date: isoDay(next.date), years: next.years });
+        }
+      }
+      if (row.joinedOn) {
+        const next = upcomingOccurrence(row.joinedOn, today);
+        if (next && next.years >= 1) {
+          anniversaries.push({ ...person, date: isoDay(next.date), years: next.years });
+        }
+      }
+    }
+    const byDate = (a: { date: string; name: string }, b: { date: string; name: string }) =>
+      a.date.localeCompare(b.date) || a.name.localeCompare(b.name);
+    return {
+      birthdays: birthdays.sort(byDate),
+      anniversaries: anniversaries.sort(byDate),
+    };
+  }
+
   async getEmployee(tenantId: string, id: string) {
     const row = await this.requireEmployee(tenantId, id);
     return this.serialize(row, true);
@@ -347,7 +465,7 @@ export class HrService {
       await tx.userRole.createMany({
         data: roles.map((role) => ({ userId: user.id, roleId: role.id })),
       });
-      const bank = bankData(dto, true);
+      const bank = bankData(dto, false);
       const pay = payAmounts(dto, true);
       if (!pay) throw new BadRequestException('Enter CTC.');
       const employee = await tx.employee.create({
@@ -358,6 +476,9 @@ export class HrService {
           firstName: dto.firstName.trim(),
           lastName: dto.lastName.trim(),
           designation: dto.designation.trim(),
+          dateOfBirth: calendarDate(dto.dateOfBirth),
+          joinedOn: calendarDate(dto.joinedOn),
+          ...profileData(dto),
           ...bank,
           departmentId,
           locationId,
@@ -456,6 +577,13 @@ export class HrService {
           firstName: dto.firstName?.trim(),
           lastName: dto.lastName?.trim(),
           designation: dto.designation?.trim(),
+          ...(dto.dateOfBirth !== undefined
+            ? { dateOfBirth: dto.dateOfBirth ? calendarDate(dto.dateOfBirth) : null }
+            : {}),
+          ...(dto.joinedOn !== undefined
+            ? { joinedOn: dto.joinedOn ? calendarDate(dto.joinedOn) : null }
+            : {}),
+          ...(dto.gender !== undefined ? profileData(dto) : {}),
           ...(bank ?? {}),
           departmentId,
           locationId,
@@ -664,6 +792,95 @@ export class HrService {
     return this.openDocument(employee.tenantId, employee.id, documentId);
   }
 
+  async addInsurance(tenantId: string, employeeId: string, dto: InsuranceDto) {
+    await this.employeeInTenant(tenantId, employeeId);
+    await this.prisma.employeeInsurance.create({
+      data: { tenantId, employeeId, ...this.insuranceData(dto) },
+    });
+    return this.insuranceList(tenantId, employeeId);
+  }
+
+  async updateInsurance(tenantId: string, employeeId: string, policyId: string, dto: InsuranceDto) {
+    await this.insuranceInTenant(tenantId, employeeId, policyId);
+    await this.prisma.employeeInsurance.update({
+      where: { id: policyId },
+      data: this.insuranceData(dto),
+    });
+    return this.insuranceList(tenantId, employeeId);
+  }
+
+  async deleteInsurance(tenantId: string, employeeId: string, policyId: string) {
+    await this.insuranceInTenant(tenantId, employeeId, policyId);
+    await this.prisma.employeeInsurance.delete({ where: { id: policyId } });
+    return this.insuranceList(tenantId, employeeId);
+  }
+
+  private async employeeInTenant(tenantId: string, employeeId: string) {
+    const employee = await this.prisma.employee.findFirst({
+      where: { id: employeeId, tenantId },
+      select: { id: true },
+    });
+    if (!employee) throw new NotFoundException('Employee not found.');
+    return employee;
+  }
+
+  private async insuranceInTenant(tenantId: string, employeeId: string, policyId: string) {
+    const policy = await this.prisma.employeeInsurance.findFirst({
+      where: { id: policyId, employeeId, tenantId },
+      select: { id: true },
+    });
+    if (!policy) throw new NotFoundException('Insurance policy not found.');
+    return policy;
+  }
+
+  private insuranceData(dto: InsuranceDto) {
+    const issueDate = calendarDate(dto.issueDate);
+    const expiryDate = calendarDate(dto.expiryDate);
+    if (expiryDate < issueDate) throw new BadRequestException('Expiry date is before the issue date.');
+    return {
+      insuranceType: dto.insuranceType,
+      name: dto.name.trim(),
+      relationship: dto.relationship,
+      provider: dto.provider.trim(),
+      policyNo: dto.policyNo.trim(),
+      sumAssured: dto.sumAssured,
+      issueDate,
+      expiryDate,
+    };
+  }
+
+  private async insuranceList(tenantId: string, employeeId: string) {
+    const rows = await this.prisma.employeeInsurance.findMany({
+      where: { tenantId, employeeId },
+      orderBy: { expiryDate: 'desc' },
+    });
+    return rows.map((row) => this.serializeInsurance(row));
+  }
+
+  private serializeInsurance(row: {
+    id: string;
+    insuranceType: string;
+    name: string;
+    relationship: string;
+    provider: string;
+    policyNo: string;
+    sumAssured: number;
+    issueDate: Date;
+    expiryDate: Date;
+  }) {
+    return {
+      id: row.id,
+      insuranceType: row.insuranceType,
+      name: row.name,
+      relationship: row.relationship,
+      provider: row.provider,
+      policyNo: row.policyNo,
+      sumAssured: row.sumAssured,
+      issueDate: dateOnly(row.issueDate),
+      expiryDate: dateOnly(row.expiryDate),
+    };
+  }
+
   private serialize(row: EmployeeRow, withDetails: boolean) {
     const managerName = row.manager
       ? `${row.manager.firstName} ${row.manager.lastName}`.trim()
@@ -687,9 +904,29 @@ export class HrService {
       teamName: row.team?.name ?? null,
       managerId: row.managerId,
       managerName,
+      dateOfBirth: dateOnly(row.dateOfBirth),
+      joinedOn: dateOnly(row.joinedOn),
+      gender: row.gender,
+      aadhaarNumber: row.aadhaarNumber,
+      mobileNumber: row.mobileNumber,
+      emergencyContactName: row.emergencyContactName,
+      emergencyContactNumber: row.emergencyContactNumber,
+      fatherName: row.fatherName,
+      spouseName: row.spouseName,
+      allowSelfFill: row.allowSelfFill,
+      project: row.project,
+      level: row.level,
+      panNumber: row.panNumber,
+      includePf: row.includePf,
+      pfNumber: row.pfNumber,
+      uanNumber: row.uanNumber,
+      pfExcessContribution: row.pfExcessContribution,
+      includeEsi: row.includeEsi,
+      includeLwf: row.includeLwf,
       bankName: row.bankName,
       ifscCode: row.ifscCode,
       bankAccountNumber: row.bankAccountNumber,
+      insurances: row.insurances.map((item) => this.serializeInsurance(item)),
       salary: row.salaryStructure
         ? {
             ctc: row.salaryStructure.ctc,

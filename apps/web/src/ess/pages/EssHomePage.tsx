@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { fetchMyAttendance, punchMe } from '../../workspace/attendanceApi';
+import { fetchCelebrations, type Celebration } from '../../workspace/hrApi';
 import { downloadSalarySlip, fetchMySalary, type MySalary } from '../../workspace/salaryApi';
 import {
   ArrowRight,
@@ -75,6 +76,10 @@ export function EssHomePage() {
   const hour = new Date().getHours();
   const [punchState, setPunchState] = useState({ enabled: false, checkIn: '', checkOut: '' });
   const [punchError, setPunchError] = useState<string | null>(null);
+  const [celebrations, setCelebrations] = useState<{ birthdays: Celebration[]; anniversaries: Celebration[] }>({
+    birthdays: [],
+    anniversaries: [],
+  });
   useEffect(() => {
     const [year, month] = today.split('-').map(Number);
     let cancel = false;
@@ -95,6 +100,19 @@ export function EssHomePage() {
       cancel = true;
     };
   }, [today]);
+  useEffect(() => {
+    let cancel = false;
+    fetchCelebrations()
+      .then((data) => {
+        if (!cancel) setCelebrations(data);
+      })
+      .catch(() => {
+        if (!cancel) setCelebrations({ birthdays: [], anniversaries: [] });
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
   const punchedIn = Boolean(punchState.checkIn);
   const punchedOut = Boolean(punchState.checkOut);
   const leaveAvailable = leaveBalances.reduce(
@@ -457,6 +475,18 @@ export function EssHomePage() {
         </section>
 
         <section className="ess-panel">
+          <h2>Birthdays and anniversaries</h2>
+          <p className="ess-celebrate-label">Birthdays</p>
+          <CelebrationList items={celebrations.birthdays} empty="No birthdays in the next 30 days." kind="birthday" />
+          <p className="ess-celebrate-label">Joining anniversaries</p>
+          <CelebrationList
+            items={celebrations.anniversaries}
+            empty="No joining anniversaries in the next 30 days."
+            kind="anniversary"
+          />
+        </section>
+
+        <section className="ess-panel">
           <div className="ess-panel-head">
             <h2>Upcoming holidays</h2>
             <Link to="/ess/leave?section=calendar" className="ess-dash-arrow" aria-label="Open leave calendar">
@@ -549,6 +579,42 @@ export function EssHomePage() {
         </section>
       ) : null}
     </div>
+  );
+}
+
+function CelebrationList({
+  items,
+  empty,
+  kind,
+}: {
+  items: Celebration[];
+  empty: string;
+  kind: 'birthday' | 'anniversary';
+}) {
+  if (items.length === 0) return <p className="ess-empty">{empty}</p>;
+  return (
+    <ul className="ess-holiday-list">
+      {items.map((item) => {
+        const when = holidayWhen(item.date);
+        const note =
+          kind === 'birthday'
+            ? `Turns ${item.years}`
+            : `${item.years} year${item.years === 1 ? '' : 's'}`;
+        return (
+          <li key={`${kind}-${item.id}`}>
+            <Link to={`/ess/people/${item.id}`} className="ess-holiday-link ess-celebrate-link">
+              <EmployeePhoto src={item.photo} name={item.name} size="sm" />
+              <span>
+                <strong>{item.name}</strong>
+                <p className="ess-muted">
+                  {when.day} {when.month} · {note}
+                </p>
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

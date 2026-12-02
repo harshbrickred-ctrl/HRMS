@@ -140,6 +140,7 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'payslip.self',
     'tax.self',
     'assets.self',
+    'bulletin.manage',
   ],
   HRH: [
     'rbac.read',
@@ -162,6 +163,7 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'payslip.self',
     'tax.self',
     'assets.self',
+    'bulletin.manage',
   ],
   HRBP: [
     'hr.manage',
@@ -257,6 +259,7 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'assets.self',
     'assets.manage',
     'assets.tickets.manage',
+    'bulletin.manage',
   ],
   ADM: [
     'assets.self',
@@ -314,6 +317,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'assets.self': 'Own assets',
   'assets.manage': 'Asset register',
   'assets.tickets.manage': 'Asset tickets',
+  'bulletin.manage': 'Bulletin board',
 };
 
 export const PERMISSION_GROUPS: Array<{ title: string; codes: string[] }> = [
@@ -335,6 +339,7 @@ export const PERMISSION_GROUPS: Array<{ title: string; codes: string[] }> = [
   { title: 'Helpdesk', codes: ['helpdesk.self', 'helpdesk.manage'] },
   { title: 'Pay', codes: ['payslip.self', 'payslip.manage', 'salary.manage', 'tax.self', 'tax.manage'] },
   { title: 'Assets', codes: ['assets.self', 'assets.manage', 'assets.tickets.manage'] },
+  { title: 'Bulletin', codes: ['bulletin.manage'] },
 ];
 
 export const ROLE_LABELS: Record<string, string> = Object.fromEntries(

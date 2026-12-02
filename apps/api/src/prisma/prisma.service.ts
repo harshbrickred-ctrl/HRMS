@@ -38,6 +38,9 @@ export class PrismaService
     await this.ensureLeaveHalfColumns();
     await this.ensureEmployeeBankColumns();
     await this.ensureDepartmentHeadColumn();
+    await this.ensureBulletinTable();
+    await this.ensureEmployeeDateColumns();
+    await this.ensureEmployeeInsuranceTable();
     await this.ensureRoleCatalog();
   }
 
@@ -129,6 +132,105 @@ export class PrismaService
         }
       }
     }
+  }
+
+  private async ensureBulletinTable() {
+    await this.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "Bulletin" (
+        "id" TEXT NOT NULL,
+        "tenantId" TEXT NOT NULL,
+        "authorId" TEXT NOT NULL,
+        "title" TEXT NOT NULL,
+        "category" TEXT NOT NULL,
+        "content" TEXT NOT NULL,
+        "noticeDate" DATE NOT NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "Bulletin_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    await this.$executeRawUnsafe(
+      `CREATE INDEX IF NOT EXISTS "Bulletin_tenantId_noticeDate_idx" ON "Bulletin"("tenantId", "noticeDate")`,
+    );
+    await this.$executeRawUnsafe(`
+      DO $$ BEGIN
+        ALTER TABLE "Bulletin"
+          ADD CONSTRAINT "Bulletin_tenantId_fkey"
+          FOREIGN KEY ("tenantId") REFERENCES "Tenant"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+      EXCEPTION
+        WHEN duplicate_object THEN NULL;
+      END $$;
+    `);
+    await this.$executeRawUnsafe(`
+      DO $$ BEGIN
+        ALTER TABLE "Bulletin"
+          ADD CONSTRAINT "Bulletin_authorId_fkey"
+          FOREIGN KEY ("authorId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+      EXCEPTION
+        WHEN duplicate_object THEN NULL;
+      END $$;
+    `);
+  }
+
+  private async ensureEmployeeDateColumns() {
+    await this.$executeRawUnsafe(`ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "dateOfBirth" DATE`);
+    await this.$executeRawUnsafe(`ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "joinedOn" DATE`);
+    const columns = [
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "gender" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "aadhaarNumber" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "mobileNumber" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "emergencyContactName" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "emergencyContactNumber" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "fatherName" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "spouseName" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "allowSelfFill" BOOLEAN NOT NULL DEFAULT false`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "project" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "level" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "panNumber" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "includePf" BOOLEAN NOT NULL DEFAULT false`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "pfNumber" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "uanNumber" TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "pfExcessContribution" INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "includeEsi" BOOLEAN NOT NULL DEFAULT false`,
+      `ALTER TABLE "Employee" ADD COLUMN IF NOT EXISTS "includeLwf" BOOLEAN NOT NULL DEFAULT false`,
+    ];
+    for (const sql of columns) await this.$executeRawUnsafe(sql);
+  }
+
+  private async ensureEmployeeInsuranceTable() {
+    await this.$executeRawUnsafe(`
+      CREATE TABLE IF NOT EXISTS "EmployeeInsurance" (
+        "id" TEXT NOT NULL,
+        "tenantId" TEXT NOT NULL,
+        "employeeId" TEXT NOT NULL,
+        "insuranceType" TEXT NOT NULL,
+        "name" TEXT NOT NULL,
+        "relationship" TEXT NOT NULL,
+        "provider" TEXT NOT NULL,
+        "policyNo" TEXT NOT NULL,
+        "sumAssured" INTEGER NOT NULL,
+        "issueDate" DATE NOT NULL,
+        "expiryDate" DATE NOT NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT "EmployeeInsurance_pkey" PRIMARY KEY ("id")
+      )
+    `);
+    await this.$executeRawUnsafe(
+      `CREATE INDEX IF NOT EXISTS "EmployeeInsurance_tenantId_idx" ON "EmployeeInsurance"("tenantId")`,
+    );
+    await this.$executeRawUnsafe(
+      `CREATE INDEX IF NOT EXISTS "EmployeeInsurance_employeeId_idx" ON "EmployeeInsurance"("employeeId")`,
+    );
+    await this.$executeRawUnsafe(`
+      DO $$ BEGIN
+        ALTER TABLE "EmployeeInsurance"
+          ADD CONSTRAINT "EmployeeInsurance_employeeId_fkey"
+          FOREIGN KEY ("employeeId") REFERENCES "Employee"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+      EXCEPTION
+        WHEN duplicate_object THEN NULL;
+      END $$;
+    `);
   }
 
   private async ensureDepartmentHeadColumn() {
