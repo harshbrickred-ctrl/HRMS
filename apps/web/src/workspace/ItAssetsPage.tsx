@@ -160,6 +160,7 @@ export function ItAssetsPage() {
     try {
       const current = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? '']));
       downloadSheet(`asset-register-${todayIso()}.csv`, await fetchAssetSheet(current));
+      showToast('Asset register exported.');
     } catch (err: unknown) {
       setError(assetMessage(err));
     } finally {

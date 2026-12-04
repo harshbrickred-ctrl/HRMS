@@ -213,6 +213,7 @@ const NAV_SECTIONS: NavSection[] = [
       { to: '/hr/documents', label: 'Document Center', icon: 'hrDocuments' },
       { to: '/hr/tax', label: 'Tax reviews', icon: 'salary' },
       { to: '/hr/workflows', label: 'Workflows', icon: 'workflows' },
+      { to: '/hr/alumni', label: 'Alumni', icon: 'people' },
     ],
   },
   {
