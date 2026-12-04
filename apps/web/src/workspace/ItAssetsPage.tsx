@@ -29,7 +29,6 @@ import {
   type AssetSheetImport,
   type AssetStatus,
 } from './assetsApi';
-import { showToast } from '../ui/toast';
 import { printAssetLabels } from './assetLabels';
 import { downloadSheet, downloadSheetSample, readSheet } from './assetSheet';
 import './it-assets.css';

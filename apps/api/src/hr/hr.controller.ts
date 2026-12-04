@@ -22,6 +22,7 @@ import {
   AdjustLeaveDto,
   CreateEmployeeDto,
   CreateTeamDto,
+  InsuranceDto,
   NameDto,
   UpdateEmployeeDto,
   UpdateLeaveBalancesDto,
@@ -135,6 +136,30 @@ export class HrController {
     return this.hr.updateEmployee(user.tenantId, user.userId, id, dto);
   }
 
+  @Post('employees/:id/insurance')
+  addInsurance(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: InsuranceDto) {
+    return this.hr.addInsurance(user.tenantId, id, dto);
+  }
+
+  @Patch('employees/:id/insurance/:policyId')
+  updateInsurance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('policyId') policyId: string,
+    @Body() dto: InsuranceDto,
+  ) {
+    return this.hr.updateInsurance(user.tenantId, id, policyId, dto);
+  }
+
+  @Delete('employees/:id/insurance/:policyId')
+  removeInsurance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('policyId') policyId: string,
+  ) {
+    return this.hr.deleteInsurance(user.tenantId, id, policyId);
+  }
+
   @Put('employees/:id/leave-balances')
   updateLeave(
     @CurrentUser() user: AuthUser,
@@ -193,6 +218,11 @@ export class HrSelfController {
   @Get('directory')
   directory(@CurrentUser() user: AuthUser) {
     return this.hr.directory(user.tenantId);
+  }
+
+  @Get('celebrations')
+  celebrations(@CurrentUser() user: AuthUser) {
+    return this.hr.celebrations(user.tenantId);
   }
 
   @Post('leave')

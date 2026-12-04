@@ -55,10 +55,32 @@ export type HrEmployee = {
   teamName: string | null;
   managerId: string | null;
   managerName: string | null;
+  dateOfBirth: string | null;
+  joinedOn: string | null;
+  gender: string;
+  aadhaarNumber: string;
+  mobileNumber: string;
+  emergencyContactName: string;
+  emergencyContactNumber: string;
+  fatherName: string;
+  spouseName: string;
+  allowSelfFill: boolean;
+  project: string;
+  level: string;
+  panNumber: string;
+  includePf: boolean;
+  pfNumber: string;
+  uanNumber: string;
+  pfExcessContribution: number;
+  includeEsi: boolean;
+  includeLwf: boolean;
   bankName: string;
   ifscCode: string;
   bankAccountNumber: string;
+  insurances?: HrInsurance[];
   salary: {
+    ctc?: number;
+    pf?: number;
     basic: number;
     hra: number;
     special: number;
@@ -66,9 +88,33 @@ export type HrEmployee = {
     dailyAllowance: number;
     gratuity: number;
     leaveEncashment: number;
+    insurance?: number;
   } | null;
   leaveBalances?: HrLeaveBalance[];
   documents?: HrDocument[];
+};
+
+export type HrInsurance = {
+  id: string;
+  insuranceType: string;
+  name: string;
+  relationship: string;
+  provider: string;
+  policyNo: string;
+  sumAssured: number;
+  issueDate: string | null;
+  expiryDate: string | null;
+};
+
+export type HrInsuranceInput = {
+  insuranceType: string;
+  name: string;
+  relationship: string;
+  provider: string;
+  policyNo: string;
+  sumAssured: number;
+  issueDate: string;
+  expiryDate: string;
 };
 
 export type DirectoryPerson = {
@@ -155,6 +201,19 @@ export function fetchHrRoles() {
   return apiFetch<HrRole[]>('/api/v1/hr/roles');
 }
 
+export type Celebration = {
+  id: string;
+  name: string;
+  designation: string;
+  photo: string;
+  date: string;
+  years: number;
+};
+
+export function fetchCelebrations() {
+  return apiFetch<{ birthdays: Celebration[]; anniversaries: Celebration[] }>('/api/v1/hr/me/celebrations');
+}
+
 export function fetchHrEmployees() {
   return apiFetch<HrEmployee[]>('/api/v1/hr/employees');
 }
@@ -169,6 +228,25 @@ export function createHrEmployee(input: {
   email: string;
   password: string;
   designation: string;
+  dateOfBirth: string;
+  joinedOn: string;
+  gender: string;
+  aadhaarNumber?: string;
+  mobileNumber?: string;
+  emergencyContactName?: string;
+  emergencyContactNumber?: string;
+  fatherName?: string;
+  spouseName?: string;
+  allowSelfFill?: boolean;
+  project?: string;
+  level?: string;
+  panNumber?: string;
+  includePf?: boolean;
+  pfNumber?: string;
+  uanNumber?: string;
+  pfExcessContribution?: number;
+  includeEsi?: boolean;
+  includeLwf?: boolean;
   roleCodes: string[];
   departmentId?: string;
   locationId?: string;
@@ -198,6 +276,25 @@ export function updateHrEmployee(
     firstName?: string;
     lastName?: string;
     designation?: string;
+    dateOfBirth?: string | null;
+    joinedOn?: string | null;
+    gender?: string;
+    aadhaarNumber?: string | null;
+    mobileNumber?: string | null;
+    emergencyContactName?: string;
+    emergencyContactNumber?: string | null;
+    fatherName?: string;
+    spouseName?: string;
+    allowSelfFill?: boolean;
+    project?: string;
+    level?: string;
+    panNumber?: string | null;
+    includePf?: boolean;
+    pfNumber?: string;
+    uanNumber?: string | null;
+    pfExcessContribution?: number;
+    includeEsi?: boolean;
+    includeLwf?: boolean;
     roleCodes?: string[];
     departmentId?: string | null;
     locationId?: string | null;
@@ -271,6 +368,26 @@ export function adjustMyLeave(code: string, days: number, direction: 'apply' | '
   return apiFetch<HrEmployee>('/api/v1/hr/me/leave', {
     method: 'POST',
     body: JSON.stringify({ code, days, direction }),
+  });
+}
+
+export function createHrInsurance(employeeId: string, body: HrInsuranceInput) {
+  return apiFetch<HrInsurance[]>(`/api/v1/hr/employees/${employeeId}/insurance`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateHrInsurance(employeeId: string, policyId: string, body: HrInsuranceInput) {
+  return apiFetch<HrInsurance[]>(`/api/v1/hr/employees/${employeeId}/insurance/${policyId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteHrInsurance(employeeId: string, policyId: string) {
+  return apiFetch<HrInsurance[]>(`/api/v1/hr/employees/${employeeId}/insurance/${policyId}`, {
+    method: 'DELETE',
   });
 }
 

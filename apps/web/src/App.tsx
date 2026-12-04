@@ -7,6 +7,7 @@ import { EssAssetFaultPage } from './ess/pages/EssAssetFaultPage';
 import { EssAssetHistoryPage } from './ess/pages/EssAssetHistoryPage';
 import { EssAssetLostPage } from './ess/pages/EssAssetLostPage';
 import { EssAssetReportsPage } from './ess/pages/EssAssetReportsPage';
+import { BulletinPage } from './ess/pages/BulletinPage';
 import { EssAssetsPage } from './ess/pages/EssAssetsPage';
 import { EssAttendancePage } from './ess/pages/EssAttendancePage';
 import { EssDocumentsPage } from './ess/pages/EssDocumentsPage';
@@ -17,6 +18,7 @@ import { EssNotificationsPage } from './ess/pages/EssNotificationsPage';
 import { EssPeoplePage, EssPersonDetailPage } from './ess/pages/EssPeoplePage';
 import { EssPermissionsPage } from './ess/pages/EssPermissionsPage';
 import { EssProfilePage } from './ess/pages/EssProfilePage';
+import { ReimbursementPage } from './ess/pages/ReimbursementPage';
 import { EssSalaryPage } from './ess/pages/EssSalaryPage';
 import { EssSettingsPage } from './ess/pages/EssSettingsPage';
 import { EssTeamPage } from './ess/pages/EssTeamPage';
@@ -49,6 +51,7 @@ import {
   TeamLeavePage,
 } from './workspace/RolePages';
 import { HrSalaryPage } from './workspace/HrSalaryPage';
+import { HrTaxPage } from './workspace/HrTaxPage';
 import { FinancePayoutPage } from './workspace/FinancePayoutPage';
 import {
   ADMIN_ROLES,
@@ -134,6 +137,8 @@ export default function App() {
               <Route path="profile" element={<EssProfilePage />} />
               <Route path="permissions" element={<EssPermissionsPage />} />
               <Route path="salary" element={<EssSalaryPage />} />
+              <Route path="reimbursements" element={<ReimbursementPage />} />
+              <Route path="bulletin" element={<BulletinPage />} />
               <Route path="notifications" element={<EssNotificationsPage />} />
               <Route path="settings" element={<EssSettingsPage />} />
               <Route path="helpdesk" element={<EssHelpdeskPage />} />
@@ -164,6 +169,8 @@ export default function App() {
               <Route path="leave" element={<HrLeaveAdminPage />} />
               <Route path="attendance" element={<HrAttendanceAdminPage />} />
               <Route path="salary" element={<HrSalaryPage />} />
+              <Route path="tax" element={<HrTaxPage />} />
+              <Route path="bulletin" element={<BulletinPage />} />
               <Route path="documents" element={<HrDocumentsPage />} />
               <Route path="workflows" element={<HrWorkflowsPage />} />
               <Route path="alumni" element={<HrAlumniPage />} />
