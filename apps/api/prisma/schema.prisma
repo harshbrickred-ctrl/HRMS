@@ -474,6 +474,7 @@ model SalaryStructure {
   da               Int      @default(0)
   otherAllowances  Int      @default(0)
   statutoryBonus   Int      @default(0)
+  statutoryInGross Boolean  @default(true)
   dailyAllowance   Int      @default(0)
   gratuityMonthly  Int      @default(0)
   leaveEncashment  Int      @default(0)
@@ -736,6 +737,18 @@ model BankApiLog {
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, createdAt])
+}
+
+model RazorpayFundAccount {
+  id            String   @id
+  tenantId      String
+  employeeId    String
+  fingerprint   String
+  contactId     String
+  fundAccountId String
+  createdAt     DateTime @default(now())
+
+  @@unique([tenantId, employeeId, fingerprint], map: "RazorpayFundAccount_lookup")
 }
 
 model EmployeeDocument {
