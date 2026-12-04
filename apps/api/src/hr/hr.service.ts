@@ -135,25 +135,25 @@ function rupee(value: number | undefined) {
 
 /** Match the live web CTC splitter used when the form only posts annual CTC. */
 function splitAnnualCtc(ctc: number) {
-  const annual = Math.round(Math.max(0, ctc));
-  const monthly = Math.round(annual / 12);
-  const basic = Math.round(monthly * 0.5);
-  const hra = Math.round(basic * 0.5);
-  const statutoryBonus = 1400;
-  const pf = Math.round((Math.min(basic, 25_000) * 12) / 100);
-  const special = Math.round(monthly - basic - pf - statutoryBonus);
-  if (annual > 0 && special < 0) {
-    throw new BadRequestException('CTC is too low for the standard salary split.');
+  try {
+    const shaped = structureFromCtc(rupee(ctc));
+    return {
+      ctc: shaped.ctc,
+      monthlyGross: shaped.monthlyGross,
+      basic: shaped.basic,
+      hra: shaped.hra,
+      special: shaped.special,
+      statutoryBonus: shaped.statutoryBonus,
+      dailyAllowance: shaped.dailyAllowance,
+      gratuityMonthly: shaped.gratuityMonthly,
+      leaveEncashment: shaped.leaveEncashment,
+    };
+  } catch (error) {
+    if (error instanceof BadRequestException) throw error;
+    throw new BadRequestException(
+      error instanceof Error ? error.message : 'Enter CTC.',
+    );
   }
-  return {
-    basic,
-    hra,
-    special: Math.max(0, special),
-    statutoryBonus,
-    dailyAllowance: 0,
-    gratuityMonthly: Math.round((basic / 30) * 26),
-    leaveEncashment: Math.round((basic / 20) * 10),
-  };
 }
 
 function bankData(dto: PayInput, required: boolean) {
@@ -238,7 +238,9 @@ function payAmounts(dto: PayInput, required: boolean) {
   const gratuityMonthly = rupee(dto.gratuity);
   const leaveEncashment = rupee(dto.leaveEncashment);
   if (required && basic <= 0) throw new BadRequestException('Enter basic salary.');
-  return { basic, hra, special, statutoryBonus, dailyAllowance, gratuityMonthly, leaveEncashment };
+  const monthlyGross = basic + hra + special + statutoryBonus + dailyAllowance;
+  const ctc = dto.ctc !== undefined ? rupee(dto.ctc) : monthlyGross * 12;
+  return { ctc, monthlyGross, basic, hra, special, statutoryBonus, dailyAllowance, gratuityMonthly, leaveEncashment };
 }
 
 @Injectable()
