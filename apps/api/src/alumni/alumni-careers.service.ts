@@ -380,15 +380,33 @@ export class AlumniCareersService {
 
     const previous = await this.prisma.employee.findFirst({
       where: { id: rehire.previousEmployeeId, tenantId },
-      select: { firstName: true, lastName: true },
+      select: { firstName: true, lastName: true, dateOfBirth: true, gender: true },
     });
     const [firstFromAlumni, ...rest] = rehire.alumni.fullName.split(' ');
+    const previousGender =
+      previous?.gender && ['Male', 'Female', 'Others'].includes(previous.gender)
+        ? previous.gender
+        : null;
+    const dateOfBirth =
+      dto.dateOfBirth ?? (previous?.dateOfBirth ? day(previous.dateOfBirth) : null);
+    const gender = dto.gender ?? previousGender;
+    if (!dateOfBirth)
+      throw new BadRequestException(
+        'Date of birth is required to create the new employee. Provide it in the request.',
+      );
+    if (!gender)
+      throw new BadRequestException(
+        'Gender is required to create the new employee. Provide it in the request.',
+      );
     const input: CreateEmployeeDto = {
       firstName: previous?.firstName ?? firstFromAlumni,
       lastName: previous?.lastName ?? (rest.join(' ') || firstFromAlumni),
       email: rehire.workEmail,
       password: dto.password,
       designation: rehire.designation,
+      dateOfBirth,
+      joinedOn: dto.joinedOn ?? day(rehire.joiningDate),
+      gender,
       roleCodes: dto.roleCodes,
       departmentId: rehire.departmentId ?? undefined,
       locationId: rehire.locationId ?? undefined,
