@@ -4,24 +4,140 @@ import { EmployeePhoto } from '../ess/components/EmployeePhoto';
 import {
   assignableRoles,
   canAssignRole,
-  roleLabel,
   rolesSeniorToActor,
 } from './roleCatalog';
-import { downloadExcel } from './excelDownload';
 import {
   createHrEmployee,
+  createHrEmployeesBulk,
   fetchHrEmployees,
   fetchHrOrg,
   fetchHrRoles,
   updateHrEmployee,
+  clearHrPhoto,
+  uploadHrPhoto,
   type HrEmployee,
+  type HrEmployeeCreateInput,
   type HrOrg,
   type HrRole,
 } from './hrApi';
-import { salaryFromCtc } from './ctcSalary';
-import { EmployeeInsuranceSection } from './EmployeeInsuranceSection';
 import { showToast } from '../ui/toast';
 import './hr-master.css';
+
+type BulkRow = {
+  key: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+  designation: string;
+  roleCodes: string;
+  departmentName: string;
+  locationName: string;
+  phone: string;
+  dateOfJoining: string;
+  employmentType: string;
+};
+
+function emptyBulkRow(): BulkRow {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    firstName: '',
+    lastName: '',
+    email: '',
+    password: '',
+    designation: '',
+    roleCodes: 'EMP',
+    departmentName: '',
+    locationName: '',
+    phone: '',
+    dateOfJoining: '',
+    employmentType: '',
+  };
+}
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+      continue;
+    }
+    if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+      continue;
+    }
+    if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && next === '\n') i += 1;
+      row.push(cell.trim());
+      cell = '';
+      if (row.some((value) => value)) rows.push(row);
+      row = [];
+      continue;
+    }
+    cell += ch;
+  }
+  row.push(cell.trim());
+  if (row.some((value) => value)) rows.push(row);
+  return rows;
+}
+
+function bulkRowsFromCsv(text: string): BulkRow[] {
+  const matrix = parseCsv(text);
+  if (!matrix.length) return [];
+  const header = matrix[0].map((cell) => cell.toLowerCase().replace(/\s+/g, ''));
+  const looksLikeHeader =
+    header.includes('firstname') ||
+    header.includes('email') ||
+    header.includes('lastname');
+  const data = looksLikeHeader ? matrix.slice(1) : matrix;
+  const indexOf = (...names: string[]) =>
+    names.reduce((found, name) => (found >= 0 ? found : header.indexOf(name)), -1);
+
+  return data.map((cells) => {
+    const at = (names: string[], fallbackIndex: number) => {
+      if (!looksLikeHeader) return cells[fallbackIndex] ?? '';
+      const idx = indexOf(...names);
+      return idx >= 0 ? cells[idx] ?? '' : '';
+    };
+    return {
+      ...emptyBulkRow(),
+      firstName: at(['firstname', 'first'], 0),
+      lastName: at(['lastname', 'last'], 1),
+      email: at(['email', 'workemail'], 2),
+      password: at(['password'], 3),
+      designation: at(['designation', 'title'], 4),
+      roleCodes: at(['rolecodes', 'roles', 'role'], 5) || 'EMP',
+      departmentName: at(['department', 'departmentname'], 6),
+      locationName: at(['location', 'locationname'], 7),
+      phone: at(['phone', 'mobile'], 8),
+      dateOfJoining: at(['dateofjoining', 'joiningdate', 'doj'], 9),
+      employmentType: at(['employmenttype', 'type'], 10),
+    };
+  });
+}
+
+const BULK_CSV_TEMPLATE = [
+  'firstName,lastName,email,password,designation,roleCodes,department,location,phone,dateOfJoining,employmentType',
+  'Asha,Patel,asha.patel@example.com,ChangeMe123!,Software Engineer,EMP,Engineering,Bangalore,9876543210,2026-04-01,Permanent',
+  'Vikram,Shah,vikram.shah@example.com,ChangeMe123!,HR Executive,EMP,Human Resources,Mumbai,9876501234,2026-04-15,Probation',
+].join('\n');
 
 type Draft = {
   firstName: string;
@@ -29,48 +145,58 @@ type Draft = {
   email: string;
   password: string;
   designation: string;
-  dateOfBirth: string;
-  joinedOn: string;
-  gender: '' | 'Male' | 'Female' | 'Others';
-  aadhaarNumber: string;
-  mobileNumber: string;
-  emergencyContactName: string;
-  emergencyContactNumber: string;
-  fatherName: string;
-  spouseName: string;
-  allowSelfFill: boolean;
+  designationId: string;
+  gradeId: string;
+  levelId: string;
+  employmentTypeId: string;
   roleCodes: string[];
   departmentId: string;
   locationId: string;
   teamId: string;
   managerId: string;
-  project: string;
-  level: string;
   status: 'ACTIVE' | 'DISABLED';
+  dateOfBirth: string;
+  gender: string;
+  phone: string;
+  dateOfJoining: string;
+  probationDays: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  fatherName: string;
+  spouseName: string;
+  aadhaarNumber: string;
+  employmentType: string;
   panNumber: string;
-  includePf: boolean;
+  pfIncluded: boolean;
   pfNumber: string;
   uanNumber: string;
-  pfExcessContribution: string;
-  includeEsi: boolean;
-  includeLwf: boolean;
+  pfExcessMode: string;
+  esiIncluded: boolean;
+  esiNumber: string;
+  lwfIncluded: boolean;
+  paymentType: string;
   bankName: string;
+  bankBranch: string;
   ifscCode: string;
   bankAccountNumber: string;
-  ctc: string;
-  insurance: string;
+  basic: string;
+  hra: string;
+  specialAllowance: string;
+  statutoryBonus: string;
+  dailyAllowance: string;
+  gratuity: string;
+  leaveEncashment: string;
 };
 
 type StatusFilter = 'ALL' | 'ACTIVE' | 'DISABLED';
 
-const STEPS = ['Employee Details', 'Employee Position', 'Statutory Info', 'Bank Details', 'Salary', 'Review'] as const;
+const STEPS = ['Basic', 'Position', 'Statutory', 'Payment', 'Review'] as const;
 
 const STEP_COPY = [
-  'Name, identity, contacts, reporting manager, and the password they will use to sign in.',
-  'Role, location, designation, project, department, and level.',
-  'PAN and the statutory schemes that apply. PF details open when Include PF is selected.',
-  'Bank name, IFSC, and the account salary is paid into.',
-  'Enter yearly CTC and the monthly insurance amount. PF and insurance are deducted from this month’s gross.',
+  'Identity, contact, and joining details for the employee.',
+  'Organization placement, employment type, and account access.',
+  'India statutory identifiers — PAN, PF, ESI, and LWF.',
+  'Payment mode and bank account for salary credit.',
   'Check the record, then create the account.',
 ];
 
@@ -80,55 +206,51 @@ const emptyDraft = (): Draft => ({
   email: '',
   password: '',
   designation: '',
-  dateOfBirth: '',
-  joinedOn: '',
-  gender: '',
-  aadhaarNumber: '',
-  mobileNumber: '',
-  emergencyContactName: '',
-  emergencyContactNumber: '',
-  fatherName: '',
-  spouseName: '',
-  allowSelfFill: false,
+  designationId: '',
+  gradeId: '',
+  levelId: '',
+  employmentTypeId: '',
   roleCodes: ['EMP'],
   departmentId: '',
   locationId: '',
   teamId: '',
   managerId: '',
-  project: '',
-  level: '',
   status: 'ACTIVE',
+  dateOfBirth: '',
+  gender: '',
+  phone: '',
+  dateOfJoining: '',
+  probationDays: '',
+  emergencyContactName: '',
+  emergencyContactPhone: '',
+  fatherName: '',
+  spouseName: '',
+  aadhaarNumber: '',
+  employmentType: '',
   panNumber: '',
-  includePf: false,
+  pfIncluded: false,
   pfNumber: '',
   uanNumber: '',
-  pfExcessContribution: '',
-  includeEsi: false,
-  includeLwf: false,
+  pfExcessMode: '',
+  esiIncluded: false,
+  esiNumber: '',
+  lwfIncluded: false,
+  paymentType: 'BANK_TRANSFER',
   bankName: '',
+  bankBranch: '',
   ifscCode: '',
   bankAccountNumber: '',
-  ctc: '',
-  insurance: '',
+  basic: '',
+  hra: '',
+  specialAllowance: '',
+  statutoryBonus: '',
+  dailyAllowance: '',
+  gratuity: '',
+  leaveEncashment: '',
 });
 
 function messageOf(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong';
-}
-
-function money(value: number) {
-  return `₹${value.toLocaleString('en-IN')}`;
-}
-
-function rupees(raw: string) {
-  return money(amount(raw) ?? 0);
-}
-
-function todayInput() {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 function fullName(person: { firstName: string; lastName: string }) {
@@ -146,40 +268,47 @@ function draftFrom(person: HrEmployee): Draft {
     email: person.email,
     password: '',
     designation: person.designation,
-    dateOfBirth: person.dateOfBirth ?? '',
-    joinedOn: person.joinedOn ?? '',
-    gender: person.gender === 'Male' || person.gender === 'Female' || person.gender === 'Others' ? person.gender : '',
-    aadhaarNumber: person.aadhaarNumber ?? '',
-    mobileNumber: person.mobileNumber ?? '',
-    emergencyContactName: person.emergencyContactName ?? '',
-    emergencyContactNumber: person.emergencyContactNumber ?? '',
-    fatherName: person.fatherName ?? '',
-    spouseName: person.spouseName ?? '',
-    allowSelfFill: person.allowSelfFill ?? false,
+    designationId: person.designationId ?? '',
+    gradeId: person.gradeId ?? '',
+    levelId: person.levelId ?? '',
+    employmentTypeId: person.employmentTypeId ?? '',
     roleCodes: person.roles,
     departmentId: person.departmentId ?? '',
     locationId: person.locationId ?? '',
     teamId: person.teamId ?? '',
     managerId: person.managerId ?? '',
-    project: person.project ?? '',
-    level: person.level ?? '',
     status: person.status,
+    dateOfBirth: person.dateOfBirth ?? '',
+    gender: person.gender ?? '',
+    phone: person.phone ?? '',
+    dateOfJoining: person.dateOfJoining ?? '',
+    probationDays: person.probationDays != null ? String(person.probationDays) : '',
+    emergencyContactName: person.emergencyContactName ?? '',
+    emergencyContactPhone: person.emergencyContactPhone ?? '',
+    fatherName: person.fatherName ?? '',
+    spouseName: person.spouseName ?? '',
+    aadhaarNumber: person.aadhaarNumber ?? '',
+    employmentType: person.employmentType ?? '',
     panNumber: person.panNumber ?? '',
-    includePf: person.includePf ?? false,
+    pfIncluded: person.pfIncluded ?? false,
     pfNumber: person.pfNumber ?? '',
     uanNumber: person.uanNumber ?? '',
-    pfExcessContribution: person.pfExcessContribution ? String(person.pfExcessContribution) : '',
-    includeEsi: person.includeEsi ?? false,
-    includeLwf: person.includeLwf ?? false,
+    pfExcessMode: person.pfExcessMode ?? '',
+    esiIncluded: person.esiIncluded ?? false,
+    esiNumber: person.esiNumber ?? '',
+    lwfIncluded: person.lwfIncluded ?? false,
+    paymentType: person.paymentType || 'BANK_TRANSFER',
     bankName: person.bankName ?? '',
+    bankBranch: person.bankBranch ?? '',
     ifscCode: person.ifscCode ?? '',
     bankAccountNumber: person.bankAccountNumber ?? '',
-    ctc: person.salary?.ctc
-      ? String(person.salary.ctc)
-      : person.salary?.basic
-        ? String(person.salary.basic * 2 * 12)
-        : '',
-    insurance: person.salary?.insurance ? String(person.salary.insurance) : '',
+    basic: person.salary ? String(person.salary.basic) : '',
+    hra: person.salary ? String(person.salary.hra) : '',
+    specialAllowance: person.salary ? String(person.salary.special) : '',
+    statutoryBonus: person.salary ? String(person.salary.statutoryBonus) : '',
+    dailyAllowance: person.salary ? String(person.salary.dailyAllowance) : '',
+    gratuity: person.salary ? String(person.salary.gratuity) : '',
+    leaveEncashment: person.salary ? String(person.salary.leaveEncashment) : '',
   };
 }
 
@@ -202,97 +331,100 @@ function bankError(form: Draft, required: boolean) {
 }
 
 function salaryError(form: Draft, required: boolean) {
-  if (form.ctc.trim() && amount(form.ctc) == null) return 'CTC must be a whole number of rupees.';
-  const ctc = amount(form.ctc) ?? 0;
-  if (required && ctc <= 0) return 'Enter CTC.';
-  if (form.insurance.trim() && amount(form.insurance) == null) return 'Insurance must be a whole number of rupees.';
-  if (ctc > 0 && salaryFromCtc(ctc).special < 0) {
-    return 'CTC is too low for basic, HRA and the ₹1,400 statutory bonus.';
+  const fields: Array<[string, string]> = [
+    ['Basic salary', form.basic],
+    ['HRA', form.hra],
+    ['Special allowance', form.specialAllowance],
+    ['Statutory bonus', form.statutoryBonus],
+    ['Daily allowance', form.dailyAllowance],
+    ['Gratuity', form.gratuity],
+    ['Leave encashment', form.leaveEncashment],
+  ];
+  for (const [label, raw] of fields) {
+    if (raw.trim() && amount(raw) == null) return `${label} must be a whole number of rupees.`;
   }
+  if (required && (amount(form.basic) ?? 0) <= 0) return 'Enter basic salary.';
   return null;
+}
+
+function bankPayload(form: Draft) {
+  return {
+    paymentType: form.paymentType || 'BANK_TRANSFER',
+    bankName: form.bankName.trim(),
+    bankBranch: form.bankBranch.trim(),
+    ifscCode: form.ifscCode.trim().toUpperCase(),
+    bankAccountNumber: form.bankAccountNumber.replace(/\s/g, ''),
+  };
 }
 
 function payPayload(form: Draft) {
   return {
-    bankName: form.bankName.trim(),
-    ifscCode: form.ifscCode.trim().toUpperCase(),
-    bankAccountNumber: form.bankAccountNumber.replace(/\s/g, ''),
-    ctc: amount(form.ctc) ?? 0,
-    insurance: amount(form.insurance) ?? 0,
+    ...bankPayload(form),
+    basic: amount(form.basic) ?? 0,
+    hra: amount(form.hra) ?? 0,
+    specialAllowance: amount(form.specialAllowance) ?? 0,
+    statutoryBonus: amount(form.statutoryBonus) ?? 0,
+    dailyAllowance: amount(form.dailyAllowance) ?? 0,
+    gratuity: amount(form.gratuity) ?? 0,
+    leaveEncashment: amount(form.leaveEncashment) ?? 0,
   };
 }
 
-function dateProblem(value: string, label: string, required: boolean) {
-  if (!value) return required ? `Enter ${label}.` : null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${label} is not a valid date.`;
-  const parsed = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return `${label} is not a valid date.`;
-  return null;
+function masterPayload(form: Draft) {
+  return {
+    dateOfBirth: form.dateOfBirth || null,
+    gender: form.gender,
+    phone: form.phone.trim(),
+    dateOfJoining: form.dateOfJoining || null,
+    probationDays: form.probationDays.trim() ? amount(form.probationDays) : null,
+    emergencyContactName: form.emergencyContactName.trim(),
+    emergencyContactPhone: form.emergencyContactPhone.trim(),
+    fatherName: form.fatherName.trim(),
+    spouseName: form.spouseName.trim(),
+    aadhaarNumber: form.aadhaarNumber.replace(/\s/g, ''),
+    employmentType: form.employmentType,
+    panNumber: form.panNumber.trim().toUpperCase(),
+    pfIncluded: form.pfIncluded,
+    pfNumber: form.pfNumber.trim(),
+    uanNumber: form.uanNumber.trim(),
+    pfExcessMode: form.pfExcessMode,
+    esiIncluded: form.esiIncluded,
+    esiNumber: form.esiNumber.trim(),
+    lwfIncluded: form.lwfIncluded,
+  };
 }
 
-function digits(value: string) {
-  return value.replace(/\s/g, '');
-}
-
-function detailsError(form: Draft, editing: boolean) {
+function personError(form: Draft, editing: boolean) {
   if (!form.firstName.trim() || !form.lastName.trim()) return 'Enter a first and last name.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return 'Enter a valid work email.';
-  const birth = dateProblem(form.dateOfBirth, 'date of birth', !editing);
-  if (birth) return birth;
-  if (form.dateOfBirth && form.dateOfBirth >= todayInput()) return 'Date of birth must be in the past.';
-  const joined = dateProblem(form.joinedOn, 'date of joining', !editing);
-  if (joined) return joined;
-  if (!editing && !form.gender) return 'Select a gender.';
-  const aadhaar = digits(form.aadhaarNumber);
-  if (aadhaar && !/^\d{12}$/.test(aadhaar)) return 'Aadhaar number must be 12 digits.';
-  const mobile = digits(form.mobileNumber);
-  if (mobile && !/^\d{10}$/.test(mobile)) return 'Mobile number must be 10 digits.';
-  const emergency = digits(form.emergencyContactNumber);
-  if (emergency && !/^\d{10}$/.test(emergency)) return 'Emergency contact number must be 10 digits.';
   if (!editing && form.password.length < 8) return 'Password must be at least 8 characters.';
   if (editing && form.password && form.password.length < 8) {
     return 'A new password must be at least 8 characters.';
   }
-  return null;
-}
-
-function statutoryError(form: Draft) {
-  const pan = form.panNumber.trim().toUpperCase();
-  if (pan && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan)) return 'Enter a valid PAN number.';
-  if (form.includePf) {
-    const uan = digits(form.uanNumber);
-    if (uan && !/^\d{12}$/.test(uan)) return 'UAN number must be 12 digits.';
-    if (form.pfExcessContribution.trim() && amount(form.pfExcessContribution) == null) {
-      return 'PF excess contribution must be a whole number of rupees.';
-    }
+  if (form.panNumber.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(form.panNumber.trim())) {
+    return 'Enter a valid PAN (AAAAA9999A).';
+  }
+  if (form.uanNumber.trim() && !/^\d{12}$/.test(form.uanNumber.trim())) {
+    return 'UAN must be 12 digits.';
+  }
+  if (form.aadhaarNumber.replace(/\s/g, '') && !/^\d{12}$/.test(form.aadhaarNumber.replace(/\s/g, ''))) {
+    return 'Aadhaar must be 12 digits.';
   }
   return null;
 }
 
-function profilePayload(form: Draft) {
-  return {
-    gender: form.gender,
-    aadhaarNumber: digits(form.aadhaarNumber),
-    mobileNumber: digits(form.mobileNumber),
-    emergencyContactName: form.emergencyContactName.trim(),
-    emergencyContactNumber: digits(form.emergencyContactNumber),
-    fatherName: form.fatherName.trim(),
-    spouseName: form.spouseName.trim(),
-    allowSelfFill: form.allowSelfFill,
-    project: form.project.trim(),
-    level: form.level.trim(),
-    panNumber: form.panNumber.trim().toUpperCase(),
-    includePf: form.includePf,
-    pfNumber: form.includePf ? form.pfNumber.trim() : '',
-    uanNumber: form.includePf ? digits(form.uanNumber) : '',
-    pfExcessContribution: form.includePf ? amount(form.pfExcessContribution) ?? 0 : 0,
-    includeEsi: form.includeEsi,
-    includeLwf: form.includeLwf,
-  };
-}
-
 function accessError(form: Draft) {
   if (!form.roleCodes.length) return 'Choose at least one role.';
+  return null;
+}
+
+function statutoryError(form: Draft) {
+  if (form.panNumber.trim() && !/^[A-Z]{5}[0-9]{4}[A-Z]$/i.test(form.panNumber.trim())) {
+    return 'Enter a valid PAN (AAAAA9999A).';
+  }
+  if (form.pfIncluded && form.uanNumber.trim() && !/^\d{12}$/.test(form.uanNumber.trim())) {
+    return 'UAN must be 12 digits.';
+  }
   return null;
 }
 
@@ -302,13 +434,24 @@ export function HrEmployeesPage() {
   const [roles, setRoles] = useState<HrRole[]>([]);
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
   const [ready, setReady] = useState(false);
-  const [mode, setMode] = useState<'directory' | 'add' | 'record'>('directory');
+  const [mode, setMode] = useState<'directory' | 'add' | 'bulk' | 'record' | 'edit'>('directory');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<Draft>(emptyDraft);
   const [baseline, setBaseline] = useState('');
   const [step, setStep] = useState(0);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [photoCleared, setPhotoCleared] = useState(false);
+  const [bulkRows, setBulkRows] = useState<BulkRow[]>(() => [emptyBulkRow(), emptyBulkRow(), emptyBulkRow()]);
+  const [bulkDefaultPassword, setBulkDefaultPassword] = useState('ChangeMe123!');
   const [query, setQuery] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
+  const [locationFilter, setLocationFilter] = useState('');
+  const [teamFilter, setTeamFilter] = useState('');
+  const [gradeFilter, setGradeFilter] = useState('');
+  const [levelFilter, setLevelFilter] = useState('');
+  const [designationFilter, setDesignationFilter] = useState('');
+  const [employmentTypeFilter, setEmploymentTypeFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [incompleteOnly, setIncompleteOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -368,10 +511,43 @@ export function HrEmployeesPage() {
     return window.confirm(prompt);
   }
 
+  function clearPhotoSelection() {
+    setPhotoFile(null);
+    setPhotoPreview((current) => {
+      if (current.startsWith('blob:')) URL.revokeObjectURL(current);
+      return '';
+    });
+  }
+
+  function choosePhoto(file: File | null) {
+    if (!file) {
+      setPhotoCleared(true);
+      clearPhotoSelection();
+      return;
+    }
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
+      setError('Use a PNG, JPG, or WEBP photo.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Photo must be 2 MB or smaller.');
+      return;
+    }
+    setError(null);
+    setPhotoCleared(false);
+    setPhotoPreview((current) => {
+      if (current.startsWith('blob:')) URL.revokeObjectURL(current);
+      return URL.createObjectURL(file);
+    });
+    setPhotoFile(file);
+  }
+
   function openDirectory() {
     setMode('directory');
     setSelectedId(null);
     setError(null);
+    setPhotoCleared(false);
+    clearPhotoSelection();
   }
 
   function startAdd() {
@@ -381,7 +557,17 @@ export function HrEmployeesPage() {
     setStep(0);
     setError(null);
     setMessage(null);
+    setPhotoCleared(false);
+    clearPhotoSelection();
     setMode('add');
+  }
+
+  function startBulk() {
+    setSelectedId(null);
+    setError(null);
+    setMessage(null);
+    setBulkRows([emptyBulkRow(), emptyBulkRow(), emptyBulkRow()]);
+    setMode('bulk');
   }
 
   function startRecord(person: HrEmployee) {
@@ -389,7 +575,54 @@ export function HrEmployeesPage() {
     setSelectedId(person.id);
     setError(null);
     setMessage(null);
+    setPhotoFile(null);
+    setPhotoCleared(false);
+    setPhotoPreview((current) => {
+      if (current.startsWith('blob:')) URL.revokeObjectURL(current);
+      return person.photo || '';
+    });
     setMode('record');
+  }
+
+  function startEdit() {
+    if (!selected) return;
+    remember(draftFrom(selected));
+    setPhotoFile(null);
+    setPhotoCleared(false);
+    setPhotoPreview(selected.photo || '');
+    setError(null);
+    setMessage(null);
+    setMode('edit');
+  }
+
+  function cancelEdit() {
+    if (!selected) {
+      openDirectory();
+      return;
+    }
+    if (!confirmLeave('Leave without saving changes to this member?')) return;
+    startRecord(selected);
+  }
+
+  function jobPayload() {
+    const designationName =
+      org?.designations.find((item) => item.id === form.designationId)?.name ?? form.designation.trim();
+    const employmentTypeName =
+      org?.employmentTypes.find((item) => item.id === form.employmentTypeId)?.name ??
+      form.employmentType.trim();
+    return {
+      gradeId: form.gradeId || null,
+      levelId: form.levelId || null,
+      designationId: form.designationId || null,
+      employmentTypeId: form.employmentTypeId || null,
+      designation: designationName,
+      employmentType: employmentTypeName,
+    };
+  }
+
+  async function applyPhoto(employeeId: string) {
+    if (!photoFile) return null;
+    return uploadHrPhoto(employeeId, photoFile);
   }
 
   function toggleRole(code: string) {
@@ -405,16 +638,14 @@ export function HrEmployeesPage() {
   function advance() {
     const problem =
       step === 0
-        ? detailsError(form, false)
+        ? personError(form, false)
         : step === 1
           ? accessError(form)
           : step === 2
             ? statutoryError(form)
             : step === 3
               ? bankError(form, true)
-              : step === 4
-                ? salaryError(form, true)
-                : null;
+          : null;
     if (problem) {
       setError(problem);
       return;
@@ -434,11 +665,10 @@ export function HrEmployeesPage() {
 
   async function createAccount() {
     const problem =
-      detailsError(form, false) ??
+      personError(form, false) ??
       accessError(form) ??
       statutoryError(form) ??
-      bankError(form, true) ??
-      salaryError(form, true);
+      bankError(form, true);
     if (problem) {
       setError(problem);
       return;
@@ -446,23 +676,25 @@ export function HrEmployeesPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const created = await createHrEmployee({
+      const job = jobPayload();
+      let created = await createHrEmployee({
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         email: form.email.trim(),
         password: form.password,
-        designation: form.designation.trim(),
-        dateOfBirth: form.dateOfBirth,
-        joinedOn: form.joinedOn,
-        ...profilePayload(form),
         roleCodes: form.roleCodes,
         departmentId: form.departmentId || undefined,
         locationId: form.locationId || undefined,
         teamId: form.teamId || undefined,
         managerId: form.managerId || undefined,
         status: form.status,
-        ...payPayload(form),
+        ...masterPayload(form),
+        ...bankPayload(form),
+        ...job,
       });
+      if (photoFile) {
+        created = (await applyPhoto(created.id)) ?? created;
+      }
       const rows = await reload();
       const fresh = rows.find((person) => person.id === created.id) ?? created;
       startRecord(fresh);
@@ -475,11 +707,112 @@ export function HrEmployeesPage() {
     }
   }
 
+  function resolveNamedId(
+    name: string,
+    rows: Array<{ id: string; name: string }> | undefined,
+  ) {
+    const needle = name.trim().toLowerCase();
+    if (!needle) return undefined;
+    return rows?.find((row) => row.name.toLowerCase() === needle)?.id;
+  }
+
+  function bulkPayload(row: BulkRow): HrEmployeeCreateInput | string {
+    const firstName = row.firstName.trim();
+    const lastName = row.lastName.trim();
+    const email = row.email.trim().toLowerCase();
+    const password = row.password.trim() || bulkDefaultPassword.trim();
+    const designation = row.designation.trim();
+    const roleCodes = row.roleCodes
+      .split(/[;,|]/)
+      .map((code) => code.trim().toUpperCase())
+      .filter(Boolean);
+    if (!firstName || !lastName) return 'First and last name are required.';
+    if (!email || !email.includes('@')) return 'A valid work email is required.';
+    if (password.length < 8) return 'Password must be at least 8 characters.';
+    if (!designation) return 'Designation is required.';
+    if (!roleCodes.length) return 'At least one role is required.';
+    const departmentId = resolveNamedId(row.departmentName, org?.departments);
+    if (row.departmentName.trim() && !departmentId) {
+      return `Unknown department "${row.departmentName.trim()}".`;
+    }
+    const locationId = resolveNamedId(row.locationName, org?.locations);
+    if (row.locationName.trim() && !locationId) {
+      return `Unknown location "${row.locationName.trim()}".`;
+    }
+    return {
+      firstName,
+      lastName,
+      email,
+      password,
+      designation,
+      roleCodes,
+      departmentId,
+      locationId,
+      phone: row.phone.trim() || undefined,
+      dateOfJoining: row.dateOfJoining || undefined,
+      employmentType: row.employmentType.trim() || undefined,
+      status: 'ACTIVE',
+      paymentType: 'BANK_TRANSFER',
+      basic: 0,
+      hra: 0,
+      specialAllowance: 0,
+      statutoryBonus: 0,
+      dailyAllowance: 0,
+      gratuity: 0,
+      leaveEncashment: 0,
+    };
+  }
+
+  async function createBulkAccounts() {
+    const filled = bulkRows.filter(
+      (row) =>
+        row.firstName.trim() ||
+        row.lastName.trim() ||
+        row.email.trim() ||
+        row.designation.trim(),
+    );
+    if (!filled.length) {
+      setError('Add at least one employee row.');
+      return;
+    }
+    const payloads: HrEmployeeCreateInput[] = [];
+    for (let index = 0; index < filled.length; index += 1) {
+      const result = bulkPayload(filled[index]);
+      if (typeof result === 'string') {
+        setError(`Row ${index + 1}: ${result}`);
+        return;
+      }
+      payloads.push(result);
+    }
+    setSubmitting(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await createHrEmployeesBulk(payloads);
+      await reload();
+      const summary = `Created ${result.createdCount} of ${payloads.length} employees.`;
+      if (result.errorCount) {
+        const detail = result.errors
+          .slice(0, 3)
+          .map((item) => `${item.email || `row ${item.index + 1}`}: ${item.message}`)
+          .join(' · ');
+        setError(`${summary} ${result.errorCount} failed. ${detail}`);
+      } else {
+        setMessage(summary);
+        showToast(summary);
+        openDirectory();
+      }
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function saveRecord(event: FormEvent) {
     event.preventDefault();
     if (!selected) return;
-    const problem =
-      detailsError(form, true) ?? accessError(form) ?? statutoryError(form) ?? bankError(form, false) ?? salaryError(form, false);
+    const problem = personError(form, true) ?? bankError(form, false) ?? salaryError(form, false) ?? accessError(form);
     if (problem) {
       setError(problem);
       setMessage(null);
@@ -489,19 +822,23 @@ export function HrEmployeesPage() {
     setError(null);
     setMessage(null);
     try {
-      const updated = await updateHrEmployee(selected.id, {
+      const job = jobPayload();
+      let updated = await updateHrEmployee(selected.id, {
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
-        designation: form.designation.trim(),
-        dateOfBirth: form.dateOfBirth || null,
-        joinedOn: form.joinedOn || null,
-        ...profilePayload(form),
         ...(roleChangesLocked ? {} : { roleCodes: form.roleCodes }),
         ...placement(),
         status: form.status,
         password: form.password.trim() || undefined,
+        ...masterPayload(form),
         ...payPayload(form),
+        ...job,
       });
+      if (photoFile) {
+        updated = (await applyPhoto(selected.id)) ?? updated;
+      } else if (photoCleared) {
+        updated = await clearHrPhoto(selected.id);
+      }
       const rows = await reload();
       const fresh = rows.find((person) => person.id === updated.id) ?? updated;
       startRecord(fresh);
@@ -520,6 +857,12 @@ export function HrEmployeesPage() {
       .filter((person) => {
         if (statusFilter !== 'ALL' && person.status !== statusFilter) return false;
         if (departmentFilter && person.departmentId !== departmentFilter) return false;
+        if (locationFilter && person.locationId !== locationFilter) return false;
+        if (teamFilter && person.teamId !== teamFilter) return false;
+        if (gradeFilter && person.gradeId !== gradeFilter) return false;
+        if (levelFilter && person.levelId !== levelFilter) return false;
+        if (designationFilter && person.designationId !== designationFilter) return false;
+        if (employmentTypeFilter && person.employmentTypeId !== employmentTypeFilter) return false;
         if (incompleteOnly && !incomplete(person)) return false;
         if (!q) return true;
         return [
@@ -530,89 +873,30 @@ export function HrEmployeesPage() {
           person.departmentName ?? '',
           person.locationName ?? '',
           person.managerName ?? '',
+          person.gradeName ?? '',
+          person.levelName ?? '',
+          person.employmentType ?? '',
         ]
           .join(' ')
           .toLowerCase()
           .includes(q);
       })
       .sort((a, b) => fullName(a).localeCompare(fullName(b)));
-  }, [departmentFilter, employees, incompleteOnly, query, statusFilter]);
+  }, [
+    departmentFilter,
+    designationFilter,
+    employees,
+    employmentTypeFilter,
+    gradeFilter,
+    incompleteOnly,
+    levelFilter,
+    locationFilter,
+    query,
+    statusFilter,
+    teamFilter,
+  ]);
 
   const activeCount = employees.filter((person) => person.status === 'ACTIVE').length;
-
-  function downloadList() {
-    const headers = [
-      'Employee code',
-      'Name',
-      'Email',
-      'Designation',
-      'Department',
-      'Location',
-      'Team',
-      'Reporting manager',
-      'Status',
-      'Roles',
-      'Date of birth',
-      'Date of joining',
-      'Gender',
-      'Aadhaar number',
-      'Mobile number',
-      'Emergency contact name',
-      'Emergency contact number',
-      "Father's name",
-      'Spouse name',
-      'Allow self fill',
-      'Project',
-      'Level',
-      'PAN number',
-      'Include PF',
-      'PF number',
-      'UAN number',
-      'PF excess contribution',
-      'Include ESI',
-      'Include LWF',
-      'Bank name',
-      'IFSC code',
-      'Bank account number',
-      'CTC per year',
-    ];
-    const rows = filtered.map((person) => [
-      person.employeeCode,
-      fullName(person),
-      person.email,
-      person.designation,
-      person.departmentName ?? '',
-      person.locationName ?? '',
-      person.teamName ?? '',
-      person.managerName ?? '',
-      person.status === 'ACTIVE' ? 'Active' : 'Inactive',
-      person.roles.map((code) => roleLabel(code)).join(', '),
-      person.dateOfBirth ?? '',
-      person.joinedOn ?? '',
-      person.gender,
-      person.aadhaarNumber,
-      person.mobileNumber,
-      person.emergencyContactName,
-      person.emergencyContactNumber,
-      person.fatherName,
-      person.spouseName,
-      person.allowSelfFill ? 'Yes' : 'No',
-      person.project,
-      person.level,
-      person.panNumber,
-      person.includePf ? 'Yes' : 'No',
-      person.includePf ? person.pfNumber : '',
-      person.includePf ? person.uanNumber : '',
-      person.includePf ? person.pfExcessContribution : '',
-      person.includeEsi ? 'Yes' : 'No',
-      person.includeLwf ? 'Yes' : 'No',
-      person.bankName,
-      person.ifscCode,
-      person.bankAccountNumber,
-      person.salary?.ctc ?? '',
-    ]);
-    downloadExcel(`employees-${todayInput()}.xlsx`, 'Employees', [headers, ...rows]);
-  }
 
   function labelOf(id: string, rows: Array<{ id: string; name: string }> | undefined) {
     return rows?.find((row) => row.id === id)?.name ?? 'Unassigned';
@@ -632,16 +916,188 @@ export function HrEmployeesPage() {
     managers,
     roles: visibleRoles,
     roleChangesLocked,
-    emailLocked: mode === 'record',
+    emailLocked: mode === 'edit' || mode === 'record',
     passwordRequired: mode === 'add',
+    photoPreview,
+    onPhotoChange: choosePhoto,
     onToggleRole: toggleRole,
   });
 
+  if (mode === 'bulk') {
+    return (
+      <div className="hr-master admin-page">
+        <div className="hr-flow hr-flow-wide">
+          <div className="hr-flow-head">
+            <button type="button" className="ess-btn" onClick={openDirectory}>
+              Back to directory
+            </button>
+            <h1>Add multiple employees</h1>
+            <p className="hr-flow-copy">
+              Paste or upload a CSV, or fill the table. Photos can be added on each employee record after create.
+            </p>
+          </div>
+          {error ? (
+            <p className="hr-alert" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {message ? (
+            <p className="hr-status-note" role="status">
+              {message}
+            </p>
+          ) : null}
+          <section className="hr-panel">
+            <div className="hr-bulk-toolbar">
+              <label className="ess-field">
+                <span>Default password</span>
+                <input
+                  type="text"
+                  value={bulkDefaultPassword}
+                  onChange={(event) => setBulkDefaultPassword(event.target.value)}
+                  placeholder="Used when a row password is blank"
+                />
+              </label>
+              <label className="ess-btn">
+                Import CSV
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    void file.text().then((text) => {
+                      const rows = bulkRowsFromCsv(text);
+                      if (!rows.length) {
+                        setError('No employee rows found in that CSV.');
+                        return;
+                      }
+                      setError(null);
+                      setBulkRows(rows);
+                    });
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="ess-btn"
+                onClick={() => {
+                  const blob = new Blob([BULK_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const anchor = document.createElement('a');
+                  anchor.href = url;
+                  anchor.download = 'peopleos-employees-template.csv';
+                  anchor.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                Download template
+              </button>
+              <button
+                type="button"
+                className="ess-btn"
+                onClick={() => setBulkRows((current) => [...current, emptyBulkRow()])}
+              >
+                Add row
+              </button>
+            </div>
+            <div className="hr-bulk-table-wrap">
+              <table className="hr-bulk-table">
+                <thead>
+                  <tr>
+                    <th>First name</th>
+                    <th>Last name</th>
+                    <th>Email</th>
+                    <th>Password</th>
+                    <th>Designation</th>
+                    <th>Roles</th>
+                    <th>Department</th>
+                    <th>Location</th>
+                    <th>Phone</th>
+                    <th>Join date</th>
+                    <th>Type</th>
+                    <th aria-label="Remove" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {bulkRows.map((row, index) => (
+                    <tr key={row.key}>
+                      {(
+                        [
+                          ['firstName', 'text'],
+                          ['lastName', 'text'],
+                          ['email', 'email'],
+                          ['password', 'text'],
+                          ['designation', 'text'],
+                          ['roleCodes', 'text'],
+                          ['departmentName', 'text'],
+                          ['locationName', 'text'],
+                          ['phone', 'text'],
+                          ['dateOfJoining', 'date'],
+                          ['employmentType', 'text'],
+                        ] as const
+                      ).map(([field, type]) => (
+                        <td key={field}>
+                          <input
+                            type={type}
+                            value={row[field]}
+                            aria-label={`${field} row ${index + 1}`}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setBulkRows((current) =>
+                                current.map((item) =>
+                                  item.key === row.key ? { ...item, [field]: value } : item,
+                                ),
+                              );
+                            }}
+                          />
+                        </td>
+                      ))}
+                      <td>
+                        <button
+                          type="button"
+                          className="ess-btn"
+                          disabled={bulkRows.length <= 1}
+                          onClick={() =>
+                            setBulkRows((current) => current.filter((item) => item.key !== row.key))
+                          }
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="hr-hint">
+              Department and location must match existing org names. Roles are comma-separated codes (e.g. EMP,MGR).
+            </p>
+          </section>
+          <div className="hr-flow-actions">
+            <button type="button" className="ess-btn" onClick={openDirectory}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="ess-btn ess-btn-primary"
+              disabled={submitting}
+              onClick={() => void createBulkAccounts()}
+            >
+              {submitting ? 'Creating…' : `Create ${bulkRows.length} accounts`}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (mode === 'add') {
     return (
-      <div className="hr-master hr-add">
+      <div className="hr-master admin-page">
         <form
-          className="hr-flow"
+          className="hr-flow hr-flow-wide"
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
@@ -652,21 +1108,17 @@ export function HrEmployeesPage() {
           <div className="hr-flow-head">
             <button
               type="button"
-              className="hr-back"
+              className="ess-btn"
               onClick={() => {
                 if (confirmLeave('Leave this new member without creating the account?')) openDirectory();
               }}
             >
               Back to directory
             </button>
-            <div className="hr-flow-title">
-              <h2>Add employee</h2>
-              <p className="hr-flow-kicker">
-                {step + 1} of {STEPS.length}
-              </p>
-            </div>
+            <h1>Add employee</h1>
+            <p className="hr-flow-copy">{STEP_COPY[step]}</p>
           </div>
-          <ol className="hr-steps" aria-label="Add employee steps">
+          <ol className="hr-steps">
             {STEPS.map((label, index) => (
               <li key={label}>
                 <button
@@ -681,98 +1133,144 @@ export function HrEmployeesPage() {
                     }
                   }}
                 >
-                  <span className="hr-step-bar" aria-hidden="true" />
-                  <span className="hr-step-label">
-                    <span className="hr-step-index">{index + 1}</span>
-                    {label}
-                  </span>
+                  <span className="hr-step-index">Step {index + 1}</span>
+                  <span className="hr-step-label">{label}</span>
                 </button>
               </li>
             ))}
           </ol>
-          <section className="hr-panel" key={step} aria-label={STEPS[step]}>
-            <header className="hr-panel-head">
-              <h3>{STEPS[step]}</h3>
-              <p>{STEP_COPY[step]}</p>
-            </header>
+          <div className="hr-flow-body">
+          <section className="hr-panel" aria-label={STEPS[step]}>
             {error ? (
               <p className="hr-alert" role="alert">
                 {error}
               </p>
             ) : null}
-            {step === 0 ? fields.details : null}
-            {step === 1 ? fields.position : null}
+            {step === 0 ? fields.basic : null}
+            {step === 1 ? (
+              <>
+                {fields.placement}
+                <div className="hr-section-gap">{fields.access}</div>
+              </>
+            ) : null}
             {step === 2 ? fields.statutory : null}
             {step === 3 ? fields.bank : null}
-            {step === 4 ? fields.salary : null}
-            {step === 5 ? (
+            {step === 4 ? (
               <Review
                 form={form}
                 department={labelOf(form.departmentId, org?.departments)}
                 location={labelOf(form.locationId, org?.locations)}
                 team={labelOf(form.teamId, org?.teams)}
+                grade={labelOf(form.gradeId, org?.grades)}
+                level={labelOf(form.levelId, org?.levels)}
                 manager={
                   managers.find((person) => person.id === form.managerId)
                     ? fullName(managers.find((person) => person.id === form.managerId)!)
                     : 'No manager'
                 }
                 roles={roleNames(form.roleCodes)}
+                hasPhoto={Boolean(photoFile || photoPreview)}
               />
             ) : null}
-            <div className="hr-flow-actions">
-              <button
-                type="button"
-                className="ess-btn"
-                onClick={() => {
-                  if (confirmLeave('Leave this new member without creating the account?')) openDirectory();
-                }}
-              >
-                Cancel
-              </button>
-              <div className="hr-flow-actions-end">
-                {step > 0 ? (
-                  <button
-                    type="button"
-                    className="ess-btn"
-                    onClick={() => {
-                      setError(null);
-                      setStep((current) => current - 1);
-                    }}
-                  >
-                    Back
-                  </button>
-                ) : null}
-                <button type="submit" className="ess-btn ess-btn-primary" disabled={submitting}>
-                  {step < STEPS.length - 1 ? 'Continue' : submitting ? 'Creating…' : 'Create account'}
-                </button>
-              </div>
-            </div>
           </section>
+          <aside className="hr-preview" aria-label="Employee preview">
+            <p className="hr-preview-label">Preview</p>
+            <EmployeePhoto
+              src={photoPreview}
+              name={fullName(form) || 'New employee'}
+              size="lg"
+            />
+            <strong>{fullName(form) || 'New employee'}</strong>
+            <span>{form.designation || 'Designation pending'}</span>
+            <span>{form.email || 'Work email pending'}</span>
+            <span>{labelOf(form.departmentId, org?.departments)}</span>
+            <span>{form.dateOfJoining ? `Joins ${form.dateOfJoining}` : 'Join date pending'}</span>
+            <span>{form.employmentType || 'Employment type pending'}</span>
+            <span>{photoFile ? 'Photo ready to upload' : photoPreview ? 'Photo attached' : 'No photo yet'}</span>
+          </aside>
+          </div>
+          <div className="hr-flow-actions">
+            <button
+              type="button"
+              className="ess-btn"
+              onClick={() => {
+                if (confirmLeave('Leave this new member without creating the account?')) openDirectory();
+              }}
+            >
+              Cancel
+            </button>
+            <div className="hr-flow-actions-end">
+              {step > 0 ? (
+                <button
+                  type="button"
+                  className="ess-btn"
+                  onClick={() => {
+                    setError(null);
+                    setStep((current) => current - 1);
+                  }}
+                >
+                  Back
+                </button>
+              ) : null}
+              <button type="submit" className="ess-btn ess-btn-primary" disabled={submitting}>
+                {step < STEPS.length - 1 ? 'Continue' : submitting ? 'Creating…' : 'Create account'}
+              </button>
+            </div>
+          </div>
         </form>
       </div>
     );
   }
 
   if (mode === 'record' && selected) {
+    const viewRows: Array<[string, string]> = [
+      ['Employee code', selected.employeeCode],
+      ['Email', selected.email],
+      ['Phone', selected.phone || 'Not set'],
+      ['Status', selected.status === 'ACTIVE' ? 'Active' : 'Inactive'],
+      ['Date of birth', selected.dateOfBirth || 'Not set'],
+      ['Gender', selected.gender || 'Not set'],
+      ['Join date', selected.dateOfJoining || 'Not set'],
+      ['Designation', selected.designation || 'Not set'],
+      ['Grade', selected.gradeName || 'Not set'],
+      ['Level', selected.levelName || 'Not set'],
+      ['Employment type', selected.employmentType || 'Not set'],
+      ['Department', selected.departmentName || 'Unassigned'],
+      ['Location', selected.locationName || 'Unassigned'],
+      ['Team', selected.teamName || 'Unassigned'],
+      ['Manager', selected.managerName || 'No manager'],
+      ['Roles', selected.roles.join(', ') || 'None'],
+      ['PAN', selected.panNumber || 'Not set'],
+      ['PF', selected.pfIncluded ? selected.pfNumber || 'Included' : 'Not included'],
+      ['ESI', selected.esiIncluded ? selected.esiNumber || 'Included' : 'Not included'],
+      ['Payment', selected.paymentType || 'BANK_TRANSFER'],
+      ['Bank', selected.bankName || 'Not set'],
+      [
+        'Basic salary',
+        selected.salary ? `₹${selected.salary.basic.toLocaleString('en-IN')}` : 'Not set',
+      ],
+    ];
     return (
       <div className="hr-master">
-        <form className="hr-record" noValidate onSubmit={(event) => void saveRecord(event)}>
+        <div className="hr-record">
           <div className="hr-record-head">
-            <button
-              type="button"
-              className="ess-btn"
-              onClick={() => {
-                if (confirmLeave('Leave without saving changes to this member?')) openDirectory();
-              }}
-            >
+            <button type="button" className="ess-btn" onClick={openDirectory}>
               Back to directory
             </button>
-            <h2>{fullName(form) || fullName(selected)}</h2>
-            <p className="hr-record-meta">
-              {selected.employeeCode}
-              {form.designation ? ` · ${form.designation}` : ''}
-              {form.email ? ` · ${form.email}` : ''}
-            </p>
+            <div className="hr-record-identity">
+              <EmployeePhoto src={selected.photo} name={fullName(selected)} size="xl" />
+              <div>
+                <h2>{fullName(selected)}</h2>
+                <p className="hr-record-meta">
+                  {selected.employeeCode}
+                  {selected.designation ? ` · ${selected.designation}` : ''}
+                  {selected.email ? ` · ${selected.email}` : ''}
+                </p>
+              </div>
+            </div>
+            <button type="button" className="ess-btn ess-btn-primary" onClick={startEdit}>
+              Edit profile
+            </button>
           </div>
           {error ? (
             <p className="hr-alert" role="alert">
@@ -784,36 +1282,67 @@ export function HrEmployeesPage() {
               {message}
             </p>
           ) : null}
+          <section className="hr-panel hr-section">
+            <h3>Profile</h3>
+            <ul className="hr-review">
+              {viewRows.map(([label, value]) => (
+                <li key={label}>
+                  <span>{label}</span>
+                  <strong>{value}</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === 'edit' && selected) {
+    return (
+      <div className="hr-master">
+        <form className="hr-record" noValidate onSubmit={(event) => void saveRecord(event)}>
+          <div className="hr-record-head">
+            <button type="button" className="ess-btn" onClick={cancelEdit}>
+              Cancel edit
+            </button>
+            <h2>Edit {fullName(form) || fullName(selected)}</h2>
+            <p className="hr-record-meta">
+              {selected.employeeCode}
+              {form.designation ? ` · ${form.designation}` : ''}
+              {form.email ? ` · ${form.email}` : ''}
+            </p>
+          </div>
+          {error ? (
+            <p className="hr-alert" role="alert">
+              {error}
+            </p>
+          ) : null}
           <div className="hr-sections">
             <section className="hr-panel hr-section">
-              <h3>Employee Details</h3>
-              {fields.details}
+              <h3>Basic information</h3>
+              {fields.basic}
             </section>
             <section className="hr-panel hr-section">
-              <h3>Employee Position</h3>
-              {fields.position}
+              <h3>Position</h3>
+              {fields.placement}
             </section>
             <section className="hr-panel hr-section">
-              <h3>Statutory Info</h3>
+              <h3>Statutory</h3>
               {fields.statutory}
             </section>
             <section className="hr-panel hr-section">
-              <h3>Bank</h3>
+              <h3>Payment</h3>
               {fields.bank}
+              <div className="hr-section-gap">{fields.salary}</div>
             </section>
             <section className="hr-panel hr-section">
-              <h3>Salary structure</h3>
-              {fields.salary}
+              <h3>Access</h3>
+              {fields.access}
             </section>
           </div>
           <div className="hr-record-actions">
-            <button
-              type="button"
-              className="ess-btn"
-              onClick={() => {
-                if (confirmLeave('Leave without saving changes to this member?')) openDirectory();
-              }}
-            >
+            <button type="button" className="ess-btn" onClick={cancelEdit}>
               Cancel
             </button>
             <div className="hr-record-actions-end">
@@ -823,15 +1352,6 @@ export function HrEmployeesPage() {
             </div>
           </div>
         </form>
-        <EmployeeInsuranceSection
-          employeeId={selected.id}
-          policies={selected.insurances ?? []}
-          onSaved={(policies) => {
-            setEmployees((current) =>
-              current.map((person) => (person.id === selected.id ? { ...person, insurances: policies } : person)),
-            );
-          }}
-        />
       </div>
     );
   }
@@ -845,13 +1365,8 @@ export function HrEmployeesPage() {
             : 'Loading the employee directory…'}
         </p>
         <div className="hr-master-actions">
-          <button
-            type="button"
-            className="ess-btn"
-            disabled={!ready || filtered.length === 0}
-            onClick={downloadList}
-          >
-            Download Excel
+          <button type="button" className="ess-btn" onClick={startBulk}>
+            Add many
           </button>
           <button type="button" className="ess-btn ess-btn-primary" onClick={startAdd}>
             Add member
@@ -881,6 +1396,78 @@ export function HrEmployeesPage() {
           {org?.departments.map((department) => (
             <option key={department.id} value={department.id}>
               {department.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={locationFilter}
+          onChange={(event) => setLocationFilter(event.target.value)}
+          aria-label="Filter by location"
+        >
+          <option value="">All locations</option>
+          {org?.locations.map((location) => (
+            <option key={location.id} value={location.id}>
+              {location.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={teamFilter}
+          onChange={(event) => setTeamFilter(event.target.value)}
+          aria-label="Filter by team"
+        >
+          <option value="">All teams</option>
+          {org?.teams.map((team) => (
+            <option key={team.id} value={team.id}>
+              {team.name} · {team.departmentName}
+            </option>
+          ))}
+        </select>
+        <select
+          value={gradeFilter}
+          onChange={(event) => setGradeFilter(event.target.value)}
+          aria-label="Filter by grade"
+        >
+          <option value="">All grades</option>
+          {(org?.grades ?? []).map((grade) => (
+            <option key={grade.id} value={grade.id}>
+              {grade.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={levelFilter}
+          onChange={(event) => setLevelFilter(event.target.value)}
+          aria-label="Filter by level"
+        >
+          <option value="">All levels</option>
+          {(org?.levels ?? []).map((level) => (
+            <option key={level.id} value={level.id}>
+              {level.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={designationFilter}
+          onChange={(event) => setDesignationFilter(event.target.value)}
+          aria-label="Filter by designation"
+        >
+          <option value="">All designations</option>
+          {(org?.designations ?? []).map((designation) => (
+            <option key={designation.id} value={designation.id}>
+              {designation.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={employmentTypeFilter}
+          onChange={(event) => setEmploymentTypeFilter(event.target.value)}
+          aria-label="Filter by employment type"
+        >
+          <option value="">All employment types</option>
+          {(org?.employmentTypes ?? []).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
             </option>
           ))}
         </select>
@@ -987,6 +1574,8 @@ function EmployeeFields({
   roleChangesLocked,
   emailLocked,
   passwordRequired,
+  photoPreview,
+  onPhotoChange,
   onToggleRole,
 }: {
   form: Draft;
@@ -998,11 +1587,43 @@ function EmployeeFields({
   roleChangesLocked: boolean;
   emailLocked: boolean;
   passwordRequired: boolean;
+  photoPreview: string;
+  onPhotoChange: (file: File | null) => void;
   onToggleRole: (code: string) => void;
 }) {
   return {
-    details: (
+    basic: (
       <div className="hr-grid">
+        <div className="hr-photo-field is-wide">
+          <EmployeePhoto
+            src={photoPreview}
+            name={fullName(form) || 'Employee'}
+            size="xl"
+          />
+          <div className="hr-photo-actions">
+            <p className="hr-photo-label">Employee photo</p>
+            <p className="hr-hint">PNG, JPG, or WEBP up to 2 MB. Shown on directory and profile.</p>
+            <div className="hr-photo-buttons">
+              <label className="ess-btn ess-btn-primary">
+                {photoPreview ? 'Change photo' : 'Upload photo'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  onChange={(event) => {
+                    onPhotoChange(event.target.files?.[0] ?? null);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+              {photoPreview ? (
+                <button type="button" className="ess-btn" onClick={() => onPhotoChange(null)}>
+                  Remove
+                </button>
+              ) : null}
+            </div>
+          </div>
+        </div>
         <TextField
           id="emp-first"
           label="First name"
@@ -1018,67 +1639,13 @@ function EmployeeFields({
           onChange={(value) => setForm((current) => ({ ...current, lastName: value }))}
         />
         <TextField
-          id="emp-dob"
-          label="Date of birth"
-          type="date"
-          value={form.dateOfBirth}
-          required={passwordRequired}
-          onChange={(value) => setForm((current) => ({ ...current, dateOfBirth: value }))}
-        />
-        <TextField
-          id="emp-aadhaar"
-          label="Aadhaar number"
-          value={form.aadhaarNumber}
-          onChange={(value) => setForm((current) => ({ ...current, aadhaarNumber: value }))}
-        />
-        <SelectField
-          id="emp-gender"
-          label="Gender"
-          value={form.gender}
-          onChange={(value) => setForm((current) => ({ ...current, gender: value as Draft['gender'] }))}
-        >
-          <option value="">Select</option>
-          <option value="Male">Male</option>
-          <option value="Female">Female</option>
-          <option value="Others">Others</option>
-        </SelectField>
-        <SelectField
-          id="emp-manager"
-          label="Reporting manager"
-          value={form.managerId}
-          onChange={(value) => setForm((current) => ({ ...current, managerId: value }))}
-        >
-          <option value="">No manager</option>
-          {managers.map((person) => (
-            <option key={person.id} value={person.id}>
-              {fullName(person)}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField
-          id="emp-status"
-          label="Status"
-          value={form.status}
-          onChange={(value) => setForm((current) => ({ ...current, status: value as Draft['status'] }))}
-        >
-          <option value="ACTIVE">Active</option>
-          <option value="DISABLED">Inactive</option>
-        </SelectField>
-        <TextField
-          id="emp-joined"
-          label="Date of joining"
-          type="date"
-          value={form.joinedOn}
-          required={passwordRequired}
-          onChange={(value) => setForm((current) => ({ ...current, joinedOn: value }))}
-        />
-        <TextField
           id="emp-email"
-          label="Email"
+          label="Work email"
           type="email"
           value={form.email}
           required
           disabled={emailLocked}
+          wide
           onChange={(value) => setForm((current) => ({ ...current, email: value }))}
         />
         <PasswordField
@@ -1094,10 +1661,47 @@ function EmployeeFields({
           onChange={(value) => setForm((current) => ({ ...current, password: value }))}
         />
         <TextField
-          id="emp-mobile"
+          id="emp-dob"
+          label="Date of birth"
+          type="date"
+          value={form.dateOfBirth}
+          onChange={(value) => setForm((current) => ({ ...current, dateOfBirth: value }))}
+        />
+        <SelectField
+          id="emp-gender"
+          label="Gender"
+          value={form.gender}
+          onChange={(value) => setForm((current) => ({ ...current, gender: value }))}
+        >
+          <option value="">Select</option>
+          <option value="Male">Male</option>
+          <option value="Female">Female</option>
+          <option value="Others">Others</option>
+        </SelectField>
+        <TextField
+          id="emp-phone"
           label="Mobile number"
-          value={form.mobileNumber}
-          onChange={(value) => setForm((current) => ({ ...current, mobileNumber: value }))}
+          value={form.phone}
+          onChange={(value) => setForm((current) => ({ ...current, phone: value }))}
+        />
+        <TextField
+          id="emp-aadhaar"
+          label="Aadhaar number"
+          value={form.aadhaarNumber}
+          onChange={(value) => setForm((current) => ({ ...current, aadhaarNumber: value }))}
+        />
+        <TextField
+          id="emp-join"
+          label="Date of joining"
+          type="date"
+          value={form.dateOfJoining}
+          onChange={(value) => setForm((current) => ({ ...current, dateOfJoining: value }))}
+        />
+        <TextField
+          id="emp-probation"
+          label="Probation days"
+          value={form.probationDays}
+          onChange={(value) => setForm((current) => ({ ...current, probationDays: value }))}
         />
         <TextField
           id="emp-emergency-name"
@@ -1106,10 +1710,10 @@ function EmployeeFields({
           onChange={(value) => setForm((current) => ({ ...current, emergencyContactName: value }))}
         />
         <TextField
-          id="emp-emergency-number"
+          id="emp-emergency-phone"
           label="Emergency contact number"
-          value={form.emergencyContactNumber}
-          onChange={(value) => setForm((current) => ({ ...current, emergencyContactNumber: value }))}
+          value={form.emergencyContactPhone}
+          onChange={(value) => setForm((current) => ({ ...current, emergencyContactPhone: value }))}
         />
         <TextField
           id="emp-father"
@@ -1123,55 +1727,76 @@ function EmployeeFields({
           value={form.spouseName}
           onChange={(value) => setForm((current) => ({ ...current, spouseName: value }))}
         />
-        <CheckField
-          id="emp-self"
-          label="Allow the employee to fill in their information"
-          checked={form.allowSelfFill}
-          onChange={(checked) => setForm((current) => ({ ...current, allowSelfFill: checked }))}
-        />
       </div>
     ),
-    position: (
+    placement: (
       <div className="hr-grid">
-        <fieldset className="hr-roles is-wide" disabled={roleChangesLocked}>
-          <legend>Roles</legend>
-          {roles.map((role) => (
-            <label key={role.code} className="hr-role">
-              <input
-                type="checkbox"
-                checked={form.roleCodes.includes(role.code)}
-                onChange={() => onToggleRole(role.code)}
-                disabled={roleChangesLocked}
-              />
-              <span>{role.name}</span>
-            </label>
-          ))}
-        </fieldset>
         <SelectField
-          id="emp-loc"
-          label="Location"
-          value={form.locationId}
-          onChange={(value) => setForm((current) => ({ ...current, locationId: value }))}
+          id="emp-title"
+          label="Designation"
+          value={form.designationId}
+          onChange={(value) => {
+            const name = org?.designations.find((item) => item.id === value)?.name ?? '';
+            setForm((current) => ({
+              ...current,
+              designationId: value,
+              designation: name,
+            }));
+          }}
         >
-          <option value="">Unassigned</option>
-          {org?.locations.map((location) => (
-            <option key={location.id} value={location.id}>
-              {location.name}
+          <option value="">Select</option>
+          {(org?.designations ?? []).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
             </option>
           ))}
         </SelectField>
-        <TextField
-          id="emp-title"
-          label="Designation"
-          value={form.designation}
-          onChange={(value) => setForm((current) => ({ ...current, designation: value }))}
-        />
-        <TextField
-          id="emp-project"
-          label="Project"
-          value={form.project}
-          onChange={(value) => setForm((current) => ({ ...current, project: value }))}
-        />
+        <SelectField
+          id="emp-grade"
+          label="Grade"
+          value={form.gradeId}
+          onChange={(value) => setForm((current) => ({ ...current, gradeId: value }))}
+        >
+          <option value="">Select</option>
+          {(org?.grades ?? []).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          id="emp-level"
+          label="Level"
+          value={form.levelId}
+          onChange={(value) => setForm((current) => ({ ...current, levelId: value }))}
+        >
+          <option value="">Select</option>
+          {(org?.levels ?? []).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          id="emp-employment"
+          label="Employment type"
+          value={form.employmentTypeId}
+          onChange={(value) => {
+            const name = org?.employmentTypes.find((item) => item.id === value)?.name ?? '';
+            setForm((current) => ({
+              ...current,
+              employmentTypeId: value,
+              employmentType: name,
+            }));
+          }}
+        >
+          <option value="">Select</option>
+          {(org?.employmentTypes ?? []).map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </SelectField>
         <SelectField
           id="emp-dept"
           label="Department"
@@ -1185,12 +1810,19 @@ function EmployeeFields({
             </option>
           ))}
         </SelectField>
-        <TextField
-          id="emp-level"
-          label="Level"
-          value={form.level}
-          onChange={(value) => setForm((current) => ({ ...current, level: value }))}
-        />
+        <SelectField
+          id="emp-loc"
+          label="Location"
+          value={form.locationId}
+          onChange={(value) => setForm((current) => ({ ...current, locationId: value }))}
+        >
+          <option value="">Unassigned</option>
+          {org?.locations.map((location) => (
+            <option key={location.id} value={location.id}>
+              {location.name}
+            </option>
+          ))}
+        </SelectField>
         <SelectField
           id="emp-team"
           label="Team"
@@ -1216,6 +1848,19 @@ function EmployeeFields({
             </option>
           ))}
         </SelectField>
+        <SelectField
+          id="emp-manager"
+          label="Manager"
+          value={form.managerId}
+          onChange={(value) => setForm((current) => ({ ...current, managerId: value }))}
+        >
+          <option value="">No manager</option>
+          {managers.map((person) => (
+            <option key={person.id} value={person.id}>
+              {fullName(person)}
+            </option>
+          ))}
+        </SelectField>
       </div>
     ),
     statutory: (
@@ -1226,16 +1871,18 @@ function EmployeeFields({
           value={form.panNumber}
           onChange={(value) => setForm((current) => ({ ...current, panNumber: value.toUpperCase() }))}
         />
-        <CheckField
-          id="emp-pf"
-          label="Include PF"
-          checked={form.includePf}
-          onChange={(checked) => setForm((current) => ({ ...current, includePf: checked }))}
-        />
-        {form.includePf ? (
+        <label className="hr-check is-wide">
+          <input
+            type="checkbox"
+            checked={form.pfIncluded}
+            onChange={(event) => setForm((current) => ({ ...current, pfIncluded: event.target.checked }))}
+          />
+          Include PF
+        </label>
+        {form.pfIncluded ? (
           <>
             <TextField
-              id="emp-pf-number"
+              id="emp-pf"
               label="PF number"
               value={form.pfNumber}
               onChange={(value) => setForm((current) => ({ ...current, pfNumber: value }))}
@@ -1246,36 +1893,70 @@ function EmployeeFields({
               value={form.uanNumber}
               onChange={(value) => setForm((current) => ({ ...current, uanNumber: value }))}
             />
-            <TextField
+            <SelectField
               id="emp-pf-excess"
               label="PF excess contribution"
-              value={form.pfExcessContribution}
-              onChange={(value) => setForm((current) => ({ ...current, pfExcessContribution: value }))}
-            />
+              value={form.pfExcessMode}
+              onChange={(value) => setForm((current) => ({ ...current, pfExcessMode: value }))}
+            >
+              <option value="">Select</option>
+              <option value="CEILING">
+                Employee &amp; Employer 12% within wage ceiling (max ₹1800)
+              </option>
+              <option value="EXCESS">Employee 12% over wage ceiling (in excess of ₹1800)</option>
+            </SelectField>
           </>
         ) : null}
-        <CheckField
-          id="emp-esi"
-          label="Include ESI"
-          checked={form.includeEsi}
-          onChange={(checked) => setForm((current) => ({ ...current, includeEsi: checked }))}
-        />
-        <CheckField
-          id="emp-lwf"
-          label="Include LWF"
-          checked={form.includeLwf}
-          onChange={(checked) => setForm((current) => ({ ...current, includeLwf: checked }))}
-        />
+        <label className="hr-check is-wide">
+          <input
+            type="checkbox"
+            checked={form.esiIncluded}
+            onChange={(event) => setForm((current) => ({ ...current, esiIncluded: event.target.checked }))}
+          />
+          Include ESI
+        </label>
+        {form.esiIncluded ? (
+          <TextField
+            id="emp-esi"
+            label="ESI number"
+            value={form.esiNumber}
+            onChange={(value) => setForm((current) => ({ ...current, esiNumber: value }))}
+          />
+        ) : null}
+        <label className="hr-check is-wide">
+          <input
+            type="checkbox"
+            checked={form.lwfIncluded}
+            onChange={(event) => setForm((current) => ({ ...current, lwfIncluded: event.target.checked }))}
+          />
+          Include LWF
+        </label>
       </div>
     ),
     bank: (
       <div className="hr-grid">
+        <SelectField
+          id="emp-pay-type"
+          label="Payment type"
+          value={form.paymentType}
+          onChange={(value) => setForm((current) => ({ ...current, paymentType: value }))}
+        >
+          <option value="BANK_TRANSFER">Bank Transfer</option>
+          <option value="CHEQUE">Cheque</option>
+          <option value="CASH">Cash</option>
+        </SelectField>
         <TextField
           id="emp-bank"
           label="Bank name"
           value={form.bankName}
           required
           onChange={(value) => setForm((current) => ({ ...current, bankName: value }))}
+        />
+        <TextField
+          id="emp-branch"
+          label="Bank branch"
+          value={form.bankBranch}
+          onChange={(value) => setForm((current) => ({ ...current, bankBranch: value }))}
         />
         <TextField
           id="emp-ifsc"
@@ -1297,68 +1978,84 @@ function EmployeeFields({
     salary: (
       <div className="hr-grid">
         <TextField
-          id="emp-ctc"
-          label="CTC per year"
-          value={form.ctc}
+          id="emp-basic"
+          label="Basic salary"
+          value={form.basic}
           required
-          onChange={(value) => setForm((current) => ({ ...current, ctc: value }))}
+          onChange={(value) => setForm((current) => ({ ...current, basic: value }))}
         />
         <TextField
-          id="emp-insurance"
-          label="Insurance this month"
-          value={form.insurance}
-          onChange={(value) => setForm((current) => ({ ...current, insurance: value }))}
+          id="emp-hra"
+          label="HRA"
+          value={form.hra}
+          onChange={(value) => setForm((current) => ({ ...current, hra: value }))}
         />
-        <CalculatedSalary ctc={form.ctc} insurance={form.insurance} />
-        <p className="hr-hint is-wide">Yearly rupees. 12 LPA is 1200000. One month of that CTC is the gross, then PF and insurance come off.</p>
+        <TextField
+          id="emp-special"
+          label="Special allowance"
+          value={form.specialAllowance}
+          onChange={(value) => setForm((current) => ({ ...current, specialAllowance: value }))}
+        />
+        <TextField
+          id="emp-bonus"
+          label="Statutory bonus"
+          value={form.statutoryBonus}
+          onChange={(value) => setForm((current) => ({ ...current, statutoryBonus: value }))}
+        />
+        <TextField
+          id="emp-daily"
+          label="Daily allowance"
+          value={form.dailyAllowance}
+          onChange={(value) => setForm((current) => ({ ...current, dailyAllowance: value }))}
+        />
+        <TextField
+          id="emp-gratuity"
+          label="Gratuity"
+          value={form.gratuity}
+          onChange={(value) => setForm((current) => ({ ...current, gratuity: value }))}
+        />
+        <TextField
+          id="emp-leave"
+          label="Leave encashment"
+          value={form.leaveEncashment}
+          onChange={(value) => setForm((current) => ({ ...current, leaveEncashment: value }))}
+        />
+        <p className="hr-hint is-wide">
+          Amounts are monthly rupees. Blank means zero. Monthly gross is basic, HRA, special allowance, statutory bonus, and daily allowance.
+          Gratuity and leave encashment are not added to that gross.
+        </p>
+      </div>
+    ),
+    access: (
+      <div className="hr-grid">
+        <fieldset className="hr-roles is-wide" disabled={roleChangesLocked}>
+          <legend>Roles</legend>
+          {roles.map((role) => (
+            <label key={role.code} className="hr-role">
+              <input
+                type="checkbox"
+                checked={form.roleCodes.includes(role.code)}
+                onChange={() => onToggleRole(role.code)}
+                disabled={roleChangesLocked}
+              />
+              <span>{role.name}</span>
+            </label>
+          ))}
+        </fieldset>
+        <SelectField
+          id="emp-status"
+          label="Account"
+          value={form.status}
+          onChange={(value) =>
+            setForm((current) => ({ ...current, status: value as Draft['status'] }))
+          }
+        >
+          <option value="ACTIVE">Active</option>
+          <option value="DISABLED">Inactive</option>
+        </SelectField>
       </div>
     ),
   };
-}
-
-function CalculatedSalary({ ctc, insurance }: { ctc: string; insurance: string }) {
-  const pay = salaryFromCtc(amount(ctc) ?? 0);
-  const cover = amount(insurance) ?? 0;
-  const rows: Array<[string, number]> = [
-    ['Basic this month', pay.basic],
-    ['HRA this month', pay.hra],
-    ['Statutory bonus this month', pay.statutoryBonus],
-    ['Special allowance this month', pay.special],
-    ['Leave encashment this month', pay.leaveEncashment],
-    ['Gross this month', pay.gross],
-    ['PF deducted', pay.pf],
-    ['Insurance deducted', cover],
-    ['Net this month', pay.gross - pay.pf - cover],
-  ];
-  return (
-    <dl className="hr-pay-preview is-wide">
-      {rows.map(([label, value]) => (
-        <div key={label}>
-          <dt>{label}</dt>
-          <dd>{money(value)}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function CheckField({
-  id,
-  label,
-  checked,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="hr-check is-wide" htmlFor={id}>
-      <input id={id} type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      <span>{label}</span>
-    </label>
-  );
 }
 
 function TextField({
@@ -1469,106 +2166,60 @@ function Review({
   department,
   location,
   team,
+  grade,
+  level,
   manager,
   roles,
+  hasPhoto,
 }: {
   form: Draft;
   department: string;
   location: string;
   team: string;
+  grade: string;
+  level: string;
   manager: string;
   roles: string;
+  hasPhoto: boolean;
 }) {
-  const pay = salaryFromCtc(amount(form.ctc) ?? 0);
-  const groups: Array<[string, Array<[string, string]>]> = [
-    [
-      'Employee Details',
-      [
-        ['Name', fullName(form) || 'Not set'],
-        ['Date of birth', form.dateOfBirth || 'Not set'],
-        ['Aadhaar number', digits(form.aadhaarNumber) || 'Not set'],
-        ['Gender', form.gender || 'Not set'],
-        ['Reporting manager', manager],
-        ['Status', form.status === 'ACTIVE' ? 'Active' : 'Inactive'],
-        ['Date of joining', form.joinedOn || 'Not set'],
-        ['Email', form.email.trim() || 'Not set'],
-        ['Mobile number', digits(form.mobileNumber) || 'Not set'],
-        ['Emergency contact name', form.emergencyContactName.trim() || 'Not set'],
-        ['Emergency contact number', digits(form.emergencyContactNumber) || 'Not set'],
-        ["Father's name", form.fatherName.trim() || 'Not set'],
-        ['Spouse name', form.spouseName.trim() || 'Not set'],
-        ['Employee can fill their information', form.allowSelfFill ? 'Yes' : 'No'],
-        ['Password', 'Set on this account'],
-      ],
-    ],
-    [
-      'Employee Position',
-      [
-        ['Roles', roles || 'None'],
-        ['Location', location],
-        ['Designation', form.designation.trim() || 'Not set'],
-        ['Project', form.project.trim() || 'Not set'],
-        ['Department', department],
-        ['Level', form.level.trim() || 'Not set'],
-        ['Team', team],
-      ],
-    ],
-    [
-      'Statutory Info',
-      [
-        ['PAN number', form.panNumber.trim().toUpperCase() || 'Not set'],
-        ['Include PF', form.includePf ? 'Yes' : 'No'],
-        ...(form.includePf
-          ? ([
-              ['PF number', form.pfNumber.trim() || 'Not set'],
-              ['UAN number', digits(form.uanNumber) || 'Not set'],
-              ['PF excess contribution', form.pfExcessContribution.trim() ? rupees(form.pfExcessContribution) : 'Not set'],
-            ] as Array<[string, string]>)
-          : []),
-        ['Include ESI', form.includeEsi ? 'Yes' : 'No'],
-        ['Include LWF', form.includeLwf ? 'Yes' : 'No'],
-      ],
-    ],
-    [
-      'Bank Details',
-      [
-        ['Bank name', form.bankName.trim() || 'Not set'],
-        ['IFSC code', form.ifscCode.trim().toUpperCase() || 'Not set'],
-        ['Bank account number', form.bankAccountNumber.replace(/\s/g, '') || 'Not set'],
-      ],
-    ],
-    [
-      'Salary',
-      [
-        ['CTC per year', rupees(form.ctc)],
-        ['Basic', money(pay.basic)],
-        ['HRA', money(pay.hra)],
-        ['Statutory bonus', money(pay.statutoryBonus)],
-        ['Special allowance', money(pay.special)],
-        ['Leave encashment', money(pay.leaveEncashment)],
-        ['Gross', money(pay.gross)],
-        ['PF', money(pay.pf)],
-        ['Insurance', rupees(form.insurance)],
-        ['Net', money(pay.gross - pay.pf - (amount(form.insurance) ?? 0))],
-      ],
-    ],
+  const rows: Array<[string, string]> = [
+    ['Name', fullName(form)],
+    ['Email', form.email.trim()],
+    ['Photo', hasPhoto ? 'Will upload with account' : 'Not set'],
+    ['Phone', form.phone.trim() || 'Not set'],
+    ['Join date', form.dateOfJoining || 'Not set'],
+    ['Gender', form.gender || 'Not set'],
+    ['Designation', form.designation.trim() || 'Not set'],
+    ['Grade', grade === 'Unassigned' ? 'Not set' : grade],
+    ['Level', level === 'Unassigned' ? 'Not set' : level],
+    ['Employment type', form.employmentType || 'Not set'],
+    ['Department', department],
+    ['Location', location],
+    ['Team', team],
+    ['Manager', manager],
+    ['Roles', roles || 'None'],
+    ['Account', form.status === 'ACTIVE' ? 'Active' : 'Inactive'],
+    ['PAN', form.panNumber.trim().toUpperCase() || 'Not set'],
+    ['PF', form.pfIncluded ? form.pfNumber || 'Included' : 'Not included'],
+    ['ESI', form.esiIncluded ? form.esiNumber || 'Included' : 'Not included'],
+    ['Payment', form.paymentType || 'BANK_TRANSFER'],
+    ['Bank', form.bankName.trim() || 'Not set'],
+    ['Branch', form.bankBranch.trim() || 'Not set'],
+    ['IFSC', form.ifscCode.trim().toUpperCase() || 'Not set'],
+    ['Account number', form.bankAccountNumber.replace(/\s/g, '') || 'Not set'],
+    ['Password', 'Will be set on this account'],
   ];
   return (
-    <div className="hr-review-groups">
-      {groups.map(([title, rows]) => (
-        <section key={title}>
-          <h4>{title}</h4>
-          <ul className="hr-review">
-            {rows.map(([label, value]) => (
-              <li key={label}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+    <>
+      <ul className="hr-review">
+        {rows.map(([label, value]) => (
+          <li key={label}>
+            <span>{label}</span>
+            <strong>{value}</strong>
+          </li>
+        ))}
+      </ul>
       <p className="hr-hint">The employee code is assigned when the account is created.</p>
-    </div>
+    </>
   );
 }

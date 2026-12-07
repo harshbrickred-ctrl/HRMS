@@ -3,6 +3,7 @@
   "buildCommand": "npm install --no-save typescript@5.7.3 && npx prisma generate && npx nest build",
   "installCommand": "npm install --legacy-peer-deps",
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "crons": [{ "path": "/api/v1/leave/admin/accrual/cron", "schedule": "30 20 * * *" }],
   "functions": {
     "api/index.js": {
       "includeFiles": "{node_modules/.prisma/**,node_modules/@prisma/adapter-neon/**,node_modules/@neondatabase/**,node_modules/ws/**}",

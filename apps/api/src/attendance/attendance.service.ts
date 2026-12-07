@@ -462,6 +462,27 @@ export class AttendanceService implements OnModuleInit {
     return { id: holiday.id, date, name: holiday.name, locationId };
   }
 
+  async updateHoliday(tenantId: string, actorUserId: string, id: string, dto: HolidayDto) {
+    const holiday = await this.prisma.holiday.findFirst({ where: { id, tenantId } });
+    if (!holiday) throw new NotFoundException('Holiday not found.');
+    const date = assertDate(dto.date);
+    const locationId = dto.locationId || null;
+    const clash = await this.prisma.holiday.findFirst({
+      where: { tenantId, holidayDate: dateOnlyUtc(date), locationId, NOT: { id } },
+    });
+    if (clash) throw new ConflictException('That holiday already exists.');
+    if (locationId) {
+      const location = await this.prisma.location.findFirst({ where: { id: locationId, tenantId } });
+      if (!location) throw new NotFoundException('Location not found.');
+    }
+    const saved = await this.prisma.holiday.update({
+      where: { id },
+      data: { holidayDate: dateOnlyUtc(date), name: dto.name.trim(), locationId },
+    });
+    await this.audit(tenantId, actorUserId, 'attendance.holiday.update', id, { date });
+    return { id: saved.id, date, name: saved.name, locationId };
+  }
+
   async deleteHoliday(tenantId: string, actorUserId: string, id: string) {
     const holiday = await this.prisma.holiday.findFirst({ where: { id, tenantId } });
     if (!holiday) throw new NotFoundException('Holiday not found.');
@@ -568,6 +589,36 @@ export class AttendanceService implements OnModuleInit {
         overrideStatus: 'leave',
         note,
       });
+    }
+  }
+
+  /**
+   * Undoes `markLeaveDays` after approved leave is cancelled. Days with punches are rebuilt from
+   * those punches; days without any are removed so they are derived afresh when read.
+   * Locked days are left alone.
+   */
+  async clearLeaveDays(employeeId: string, dates: string[], note: string) {
+    const employee = await this.prisma.employee.findUnique({ where: { id: employeeId } });
+    if (!employee) return;
+    for (const date of dates) {
+      const key = {
+        tenantId_employeeId_attendanceDate: {
+          tenantId: employee.tenantId,
+          employeeId,
+          attendanceDate: dateOnlyUtc(date),
+        },
+      };
+      const existing = await this.prisma.attendanceDay.findUnique({ where: key });
+      if (!existing || existing.overrideStatus !== 'leave' || existing.locked) continue;
+      const punches = await this.prisma.attendancePunch.count({
+        where: { employeeId, businessDate: dateOnlyUtc(date) },
+      });
+      if (punches === 0) {
+        await this.prisma.attendanceDay.delete({ where: key });
+        continue;
+      }
+      await this.prisma.attendanceDay.update({ where: key, data: { overrideStatus: null } });
+      await this.rebuild(employeeId, date, { force: true, note });
     }
   }
 
@@ -678,6 +729,7 @@ export class AttendanceService implements OnModuleInit {
           toDate: true,
           halfDayStart: true,
           halfDayEnd: true,
+          leaveType: { select: { isPaid: true } },
         },
       }),
       this.prisma.holiday.findMany({
@@ -707,6 +759,7 @@ export class AttendanceService implements OnModuleInit {
           .filter((leave) => leave.employeeId === employee.id)
           .map((leave) => ({
             code: leave.code,
+            unpaid: !leave.leaveType.isPaid,
             status: leave.status,
             fromDate: isoFromDateOnly(leave.fromDate),
             toDate: isoFromDateOnly(leave.toDate),

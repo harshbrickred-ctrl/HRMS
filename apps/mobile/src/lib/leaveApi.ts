@@ -1,8 +1,11 @@
 import { apiFetch } from './api';
 
 export type LeaveBalanceDto = {
+  leaveTypeId?: string;
   code: string;
   type: string;
+  usesBalance?: boolean;
+  isPaid?: boolean;
   entitled: number;
   used: number;
   pending: number;
@@ -28,25 +31,39 @@ export type LeaveRequestDto = {
   status: string;
   decisionNote: string;
   decidedAt: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string;
   submittedAt: string;
   person?: { id: string; name: string; photo: string; employeeCode: string } | null;
+};
+
+/** A leave type and the rules the form checks before sending. */
+export type LeaveTypeDto = {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  active: boolean;
+  isPaid: boolean;
+  usesBalance: boolean;
+  allowHalfDay: boolean;
+  /** null = unlimited, 0 = no back-dating. */
+  pastDays: number | null;
+  /** null = unlimited, 0 = no future dates. */
+  futureDays: number | null;
+  sandwichRule: boolean;
+  minNoticeDays: number;
+  maxConsecutiveDays: number | null;
+  requiresReason: boolean;
 };
 
 export type MyLeave = {
   balances: LeaveBalanceDto[];
   requests: LeaveRequestDto[];
   holidays: Array<{ date: string; name: string }>;
+  types: LeaveTypeDto[];
+  cycle: { start: string; end: string; label: string; startMonth: number };
 };
-
-export const LEAVE_TYPE_CATALOG: LeaveBalanceDto[] = [
-  { code: 'CL', type: 'Casual Leave', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'SL', type: 'Sick Leave', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'EL', type: 'Earned Leave or Planned Leave', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'CO', type: 'Comp-off', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'WFH', type: 'Work From Home', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'OBH', type: 'Optional - Birthday Holiday', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'LOP', type: 'Loss of Pay', entitled: 0, used: 0, pending: 0, available: 0 },
-];
 
 export function fetchMyLeave() {
   return apiFetch<MyLeave>('/leave/me');
@@ -130,12 +147,6 @@ export function applyLeaveForEmployee(input: {
     method: 'POST',
     body: JSON.stringify(input),
   });
-}
-
-export function ensureChristmas<T extends { date: string; name: string }>(items: T[]): T[] {
-  const date = `${new Date().getFullYear()}-12-25`;
-  if (items.some((item) => item.date.slice(0, 10) === date)) return items;
-  return [...items, { date, name: 'Christmas' } as T];
 }
 
 export function decideLeaveRequest(id: string, status: 'Approved' | 'Rejected', note?: string) {

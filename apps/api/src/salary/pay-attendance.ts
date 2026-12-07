@@ -2,6 +2,8 @@ export type AttendanceSlice = { date: string; status: string; explicitAbsent?: b
 
 export type LeaveSlice = {
   code: string;
+  /** True when the leave type is unpaid (its `isPaid` setting is off). */
+  unpaid: boolean;
   status: string;
   fromDate: string;
   toDate: string;
@@ -14,6 +16,8 @@ export type AttendancePay = {
   present: number;
   paidLeave: number;
   unpaidLeave: number;
+  /** Part of `unpaidLeave` that comes from approved leave of an unpaid type. */
+  approvedUnpaidLeave: number;
   payableDays: number;
   unmarkedDays: number;
   missingPunchDays: number;
@@ -50,6 +54,7 @@ export function buildAttendancePay(input: {
   let present = 0;
   let paidLeave = 0;
   let unpaidLeave = 0;
+  let approvedUnpaidLeave = 0;
   let unmarkedDays = 0;
   let missingPunchDays = 0;
   let pendingLeaveDays = 0;
@@ -66,11 +71,12 @@ export function buildAttendancePay(input: {
         continue;
       }
       if (leave.status !== 'Approved') continue;
-      if (leave.code === 'LOP') unpaid += units;
+      if (leave.unpaid) unpaid += units;
       else paid += units;
     }
     paid = Math.min(1, paid);
     unpaid = Math.min(1 - paid, unpaid);
+    approvedUnpaidLeave += unpaid;
     let remaining = 1 - paid - unpaid;
     const row = attendance.get(date);
     const status = row?.status === 'absent' && !row.explicitAbsent ? undefined : row?.status;
@@ -98,6 +104,7 @@ export function buildAttendancePay(input: {
   present = halves(present);
   paidLeave = halves(paidLeave);
   unpaidLeave = halves(unpaidLeave);
+  approvedUnpaidLeave = halves(approvedUnpaidLeave);
   const payableDays = halves(present + paidLeave);
   const notes: string[] = [];
   if (unmarkedDays > 0) {
@@ -116,6 +123,7 @@ export function buildAttendancePay(input: {
     present,
     paidLeave,
     unpaidLeave,
+    approvedUnpaidLeave,
     payableDays,
     unmarkedDays: halves(unmarkedDays),
     missingPunchDays: halves(missingPunchDays),

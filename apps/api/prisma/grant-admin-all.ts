@@ -1,9 +1,10 @@
-/** Grant admin@peopleos.local every catalogue role. */
+/**
+ * Give admin@peopleos.local the System Administrator (SYS) role and nothing else. The admin portal is its own
+ * portal: it holds the admin.* permissions and none of the HR, finance, IT or leadership ones.
+ */
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { PrismaClient } from '@prisma/client';
-import { ROLE_CATALOG } from '../src/rbac/role-matrix';
-
 async function loadEnv() {
   for (const name of ['.env.local', '.env']) {
     const file = path.join(__dirname, '..', name);
@@ -43,7 +44,7 @@ async function main() {
   }
 
   const roles = await prisma.role.findMany({
-    where: { tenantId: user.tenantId, code: { in: ROLE_CATALOG.map((r) => r.code) } },
+    where: { tenantId: user.tenantId, code: 'SYS' },
   });
 
   await prisma.userRole.deleteMany({ where: { userId: user.id } });

@@ -27,8 +27,8 @@ Alumni Login
 http://localhost:5173/alumni/login
 
 
-Open http://localhost:5173/login — after login you land on **ESS** (`/ess`).  
-The sidebar shows **Me** for everyone, plus Team / HR / Admin / Leadership when roles allow.
+Open http://localhost:5173/login — employees land on **ESS** (`/ess`); **Admin** lands on `/admin`; Leadership on `/exec`.  
+The sidebar shows **Me** for employee personas, plus Team / HR / Admin / Leadership when roles allow. Admin and Leadership do **not** get Me / ESS (D-041).
 
 **Postgres:** `localhost:5440`  
 **Mailpit (OTP emails):** UI http://localhost:8025 · SMTP `localhost:1025`
@@ -39,11 +39,11 @@ The sidebar shows **Me** for everyone, plus Team / HR / Admin / Leadership when 
 
 | Email | Roles |
 |-------|--------|
-| `admin@peopleos.local` | `SECURITY_ADMIN` |
-| `employee@peopleos.local` | `EMPLOYEE` |
-| `manager@peopleos.local` | `MANAGER`, `EMPLOYEE` |
-| `hr@peopleos.local` | `HR_EXEC`, `EMPLOYEE` |
-| `it@peopleos.local` | `IT_ADMIN·EMPLOYEE`,`EMPLOYEE` |
+| `admin@peopleos.local` | `SYS` (Security Admin only — not an employee) |
+| `employee@peopleos.local` | `EMP` |
+| `manager@peopleos.local` | `MGR`, `EMP` |
+| `hr@peopleos.local` | `HRA`, `EMP` |
+| `it@peopleos.local` | `ITA`, `EMP` |
 
 Admin role UI: http://localhost:5173/admin/roles (requires `rbac.assign`)
 

@@ -3,16 +3,15 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsDateString,
   IsIn,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
-  Matches,
   MaxLength,
   Min,
   MinLength,
-  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -79,92 +78,6 @@ export class CreateEmployeeDto {
   @MaxLength(80)
   designation!: string;
 
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  dateOfBirth!: string;
-
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  joinedOn!: string;
-
-  @IsIn(['Male', 'Female', 'Others'])
-  gender!: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{12}$/)
-  aadhaarNumber?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{10}$/)
-  mobileNumber?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  emergencyContactName?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{10}$/)
-  emergencyContactNumber?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  fatherName?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  spouseName?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  allowSelfFill?: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  project?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  level?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^[A-Z]{5}\d{4}[A-Z]$/)
-  panNumber?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  includePf?: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  pfNumber?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{12}$/)
-  uanNumber?: string;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  pfExcessContribution?: number;
-
-  @IsOptional()
-  @IsBoolean()
-  includeEsi?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  includeLwf?: boolean;
-
   @IsArray()
   @ArrayMinSize(1)
   @IsString({ each: true })
@@ -187,13 +100,129 @@ export class CreateEmployeeDto {
   managerId?: string;
 
   @IsOptional()
+  @IsString()
+  gradeId?: string;
+
+  @IsOptional()
+  @IsString()
+  levelId?: string;
+
+  @IsOptional()
+  @IsString()
+  designationId?: string;
+
+  @IsOptional()
+  @IsString()
+  employmentTypeId?: string;
+
+  @IsOptional()
   @IsIn(['ACTIVE', 'DISABLED'])
   status?: 'ACTIVE' | 'DISABLED';
+
+  @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string;
+
+  @IsOptional()
+  @IsIn(['Male', 'Female', 'Others', ''])
+  gender?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dateOfJoining?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  probationDays?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  emergencyContactName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  emergencyContactPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  fatherName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  spouseName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(12)
+  aadhaarNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  employmentType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  panNumber?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  pfIncluded?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  pfNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  uanNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  pfExcessMode?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  esiIncluded?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  esiNumber?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  lwfIncluded?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentType?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(80)
   bankName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  bankBranch?: string;
 
   @IsOptional()
   @IsString()
@@ -204,18 +233,6 @@ export class CreateEmployeeDto {
   @IsString()
   @MaxLength(18)
   bankAccountNumber?: string;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  ctc?: number;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  insurance?: number;
 
   @IsOptional()
   @Type(() => Number)
@@ -258,6 +275,13 @@ export class CreateEmployeeDto {
   @IsInt()
   @Min(0)
   leaveEncashment?: number;
+
+  /** Annual CTC. When sent without component fields, the API splits it into the monthly structure. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  ctc?: number;
 }
 
 export class UpdateEmployeeDto {
@@ -277,98 +301,6 @@ export class UpdateEmployeeDto {
   @IsString()
   @MaxLength(80)
   designation?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null)
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  dateOfBirth?: string | null;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null)
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  joinedOn?: string | null;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @IsIn(['Male', 'Female', 'Others'])
-  gender?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{12}$/)
-  aadhaarNumber?: string | null;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{10}$/)
-  mobileNumber?: string | null;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  emergencyContactName?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{10}$/)
-  emergencyContactNumber?: string | null;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  fatherName?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  spouseName?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  allowSelfFill?: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  project?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  level?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^[A-Z]{5}\d{4}[A-Z]$/)
-  panNumber?: string | null;
-
-  @IsOptional()
-  @IsBoolean()
-  includePf?: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  pfNumber?: string;
-
-  @IsOptional()
-  @ValidateIf((_, value) => value !== null && value !== '')
-  @Matches(/^\d{12}$/)
-  uanNumber?: string | null;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  pfExcessContribution?: number;
-
-  @IsOptional()
-  @IsBoolean()
-  includeEsi?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  includeLwf?: boolean;
 
   @IsOptional()
   @IsArray()
@@ -393,6 +325,22 @@ export class UpdateEmployeeDto {
   managerId?: string | null;
 
   @IsOptional()
+  @IsString()
+  gradeId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  levelId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  designationId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  employmentTypeId?: string | null;
+
+  @IsOptional()
   @IsIn(['ACTIVE', 'DISABLED'])
   status?: 'ACTIVE' | 'DISABLED';
 
@@ -403,9 +351,109 @@ export class UpdateEmployeeDto {
   password?: string;
 
   @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string | null;
+
+  @IsOptional()
+  @IsIn(['Male', 'Female', 'Others', ''])
+  gender?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dateOfJoining?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  probationDays?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  emergencyContactName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  emergencyContactPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  fatherName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  spouseName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(12)
+  aadhaarNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  employmentType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  panNumber?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  pfIncluded?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  pfNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  uanNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  pfExcessMode?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  esiIncluded?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  esiNumber?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  lwfIncluded?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentType?: string;
+
+  @IsOptional()
   @IsString()
   @MaxLength(80)
   bankName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  bankBranch?: string;
 
   @IsOptional()
   @IsString()
@@ -416,18 +464,6 @@ export class UpdateEmployeeDto {
   @IsString()
   @MaxLength(18)
   bankAccountNumber?: string;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  ctc?: number;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  insurance?: number;
 
   @IsOptional()
   @Type(() => Number)
@@ -470,77 +506,19 @@ export class UpdateEmployeeDto {
   @IsInt()
   @Min(0)
   leaveEncashment?: number;
+
+  /** Annual CTC. When sent without component fields, the API splits it into the monthly structure. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  ctc?: number;
 }
 
-export class LeaveBalanceInput {
-  @IsString()
-  code!: string;
-
-  @IsNumber()
-  @Min(0)
-  entitled!: number;
-
-  @IsNumber()
-  @Min(0)
-  used!: number;
-
-  @IsNumber()
-  @Min(0)
-  pending!: number;
-}
-
-export class UpdateLeaveBalancesDto {
+export class BulkCreateEmployeesDto {
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
-  @Type(() => LeaveBalanceInput)
-  balances!: LeaveBalanceInput[];
-}
-
-export const INSURANCE_TYPES = ['Health', 'Life', 'Personal accident', 'Term', 'Critical illness', 'Other'] as const;
-export const INSURANCE_RELATIONSHIPS = ['Self', 'Spouse', 'Father', 'Mother', 'Son', 'Daughter', 'Other'] as const;
-
-export class InsuranceDto {
-  @IsIn(INSURANCE_TYPES)
-  insuranceType!: (typeof INSURANCE_TYPES)[number];
-
-  @IsString()
-  @MinLength(1)
-  @MaxLength(80)
-  name!: string;
-
-  @IsIn(INSURANCE_RELATIONSHIPS)
-  relationship!: (typeof INSURANCE_RELATIONSHIPS)[number];
-
-  @IsString()
-  @MinLength(1)
-  @MaxLength(80)
-  provider!: string;
-
-  @IsString()
-  @MinLength(1)
-  @MaxLength(40)
-  policyNo!: string;
-
-  @IsInt()
-  @Min(1)
-  sumAssured!: number;
-
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  issueDate!: string;
-
-  @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  expiryDate!: string;
-}
-
-export class AdjustLeaveDto {
-  @IsString()
-  code!: string;
-
-  @IsNumber()
-  @Min(0.5)
-  days!: number;
-
-  @IsIn(['apply', 'withdraw'])
-  direction!: 'apply' | 'withdraw';
+  @Type(() => CreateEmployeeDto)
+  employees!: CreateEmployeeDto[];
 }

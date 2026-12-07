@@ -1,8 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { fetchMyAttendance, punchMe } from '../../workspace/attendanceApi';
-import { fetchCelebrations, type Celebration } from '../../workspace/hrApi';
-import { downloadSalarySlip, fetchMySalary, type MySalary } from '../../workspace/salaryApi';
 import {
   ArrowRight,
   BarChart3,
@@ -18,7 +16,15 @@ import { useAuth } from '../../auth/AuthContext';
 import { EmployeePhoto } from '../components/EmployeePhoto';
 import { StatusChip } from '../components/StatusChip';
 import { localToday, useEssData } from '../mock/EssDataContext';
-import { ensureChristmas } from '../mock/essMock';
+import { type AttendanceDay, type Payslip } from '../mock/essMock';
+
+function lineTotal(lines: { amount: number }[]) {
+  return lines.reduce((sum, line) => sum + line.amount, 0);
+}
+
+function netPay(slip: Payslip) {
+  return lineTotal(slip.earnings) - lineTotal(slip.deductions);
+}
 
 function formatToday() {
   return new Date().toLocaleDateString('en-IN', {
@@ -37,6 +43,14 @@ function shortMonth(month: string) {
   });
 }
 
+function paidDaysFor(month: string, attendance: AttendanceDay[]) {
+  const [year, mon] = month.split('-').map(Number);
+  const daysInMonth = new Date(year, mon, 0).getDate();
+  const inMonth = attendance.filter((day) => day.date.startsWith(month));
+  if (inMonth.length === 0) return daysInMonth;
+  return inMonth.filter((day) => day.status !== 'Absent').length;
+}
+
 function holidayWhen(date: string) {
   const value = new Date(`${date}T12:00:00`);
   return {
@@ -44,6 +58,24 @@ function holidayWhen(date: string) {
     month: value.toLocaleDateString('en-IN', { month: 'short' }),
     weekday: value.toLocaleDateString('en-IN', { weekday: 'long' }),
   };
+}
+
+function downloadPayslip(slip: Payslip, gross: number, deductions: number) {
+  const rows = [
+    `Payslip,${slip.label}`,
+    ...slip.earnings.map((line) => `Earning,${line.label},${line.amount}`),
+    ...slip.deductions.map((line) => `Deduction,${line.label},${line.amount}`),
+    `Gross,${gross}`,
+    `Deductions,${deductions}`,
+    `Net,${gross - deductions}`,
+  ];
+  const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `payslip-${slip.month}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 type Shortcut = {
@@ -64,6 +96,7 @@ export function EssHomePage() {
     holidays,
     attendance,
     corrections,
+    payslips,
     salaryHidden,
     toggleSalaryHidden,
     showAmount,
@@ -76,10 +109,6 @@ export function EssHomePage() {
   const hour = new Date().getHours();
   const [punchState, setPunchState] = useState({ enabled: false, checkIn: '', checkOut: '' });
   const [punchError, setPunchError] = useState<string | null>(null);
-  const [celebrations, setCelebrations] = useState<{ birthdays: Celebration[]; anniversaries: Celebration[] }>({
-    birthdays: [],
-    anniversaries: [],
-  });
   useEffect(() => {
     const [year, month] = today.split('-').map(Number);
     let cancel = false;
@@ -100,53 +129,21 @@ export function EssHomePage() {
       cancel = true;
     };
   }, [today]);
-  useEffect(() => {
-    let cancel = false;
-    fetchCelebrations()
-      .then((data) => {
-        if (!cancel) setCelebrations(data);
-      })
-      .catch(() => {
-        if (!cancel) setCelebrations({ birthdays: [], anniversaries: [] });
-      });
-    return () => {
-      cancel = true;
-    };
-  }, []);
   const punchedIn = Boolean(punchState.checkIn);
   const punchedOut = Boolean(punchState.checkOut);
   const leaveAvailable = leaveBalances.reduce(
-    (sum, balance) => (balance.code === 'LOP' ? sum : sum + balance.available),
+    (sum, balance) => sum + balance.available,
     0,
   );
-  const [payroll, setPayroll] = useState<MySalary | null>(null);
-  useEffect(() => {
-    let cancel = false;
-    fetchMySalary()
-      .then((data) => {
-        if (!cancel) setPayroll(data);
-      })
-      .catch(() => {
-        if (!cancel) setPayroll(null);
-      });
-    return () => {
-      cancel = true;
-    };
-  }, []);
-  const latestPayslip = payroll?.payslip ?? null;
-  const latestGross = latestPayslip?.gross ?? 0;
-  const latestDeductions = latestPayslip?.deductions ?? 0;
+  const latestPayslip = payslips[0];
+  const latestGross = latestPayslip ? lineTotal(latestPayslip.earnings) : 0;
+  const latestDeductions = latestPayslip ? lineTotal(latestPayslip.deductions) : 0;
   const deductionShare = latestGross === 0 ? 0 : (latestDeductions / latestGross) * 100;
-  const paidDays = latestPayslip?.paidDays ?? 0;
-  const upcomingSorted = ensureChristmas(holidays)
+  const paidDays = latestPayslip ? paidDaysFor(latestPayslip.month, attendance) : 0;
+  const upcomingHolidays = holidays
     .filter((holiday) => holiday.date.slice(0, 10) >= today)
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const upcomingSlice = upcomingSorted.slice(0, 4);
-  const christmas = upcomingSorted.find((holiday) => holiday.date.slice(5) === '12-25');
-  const upcomingHolidays =
-    christmas && !upcomingSlice.some((holiday) => holiday.date === christmas.date)
-      ? [...upcomingSlice.slice(0, 3), christmas]
-      : upcomingSlice;
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 4);
   const monthKey = today.slice(0, 7);
   const presentDays = attendance.filter(
     (day) =>
@@ -409,7 +406,7 @@ export function EssHomePage() {
                   aria-label={
                     salaryHidden
                       ? 'Salary hidden'
-                      : `Net pay ${showAmount(latestPayslip.netPay)}, deductions ${showAmount(latestDeductions)}`
+                      : `Net pay ${showAmount(netPay(latestPayslip))}, deductions ${showAmount(latestDeductions)}`
                   }
                 >
                   <span className="ess-donut-hole" />
@@ -440,25 +437,17 @@ export function EssHomePage() {
                     <i className="ess-swatch ess-swatch--net" aria-hidden />
                     Net
                   </dt>
-                  <dd>{showAmount(latestPayslip.netPay)}</dd>
+                  <dd>{showAmount(netPay(latestPayslip))}</dd>
                 </div>
               </dl>
               <div className="ess-pay-links">
-                {latestPayslip.paid ? (
-                  <button
-                    type="button"
-                    className="ess-btn ess-btn-ghost"
-                    onClick={() => {
-                      void downloadSalarySlip(latestPayslip.month);
-                    }}
-                  >
-                    Download
-                  </button>
-                ) : (
-                  <Link to="/ess/salary" className="ess-btn ess-btn-ghost">
-                    Open payslip
-                  </Link>
-                )}
+                <button
+                  type="button"
+                  className="ess-btn ess-btn-ghost"
+                  onClick={() => downloadPayslip(latestPayslip, latestGross, latestDeductions)}
+                >
+                  Download
+                </button>
                 <button
                   type="button"
                   className="ess-btn ess-btn-ghost"
@@ -472,18 +461,6 @@ export function EssHomePage() {
           ) : (
             <p className="ess-empty">No payslip yet.</p>
           )}
-        </section>
-
-        <section className="ess-panel">
-          <h2>Birthdays and anniversaries</h2>
-          <p className="ess-celebrate-label">Birthdays</p>
-          <CelebrationList items={celebrations.birthdays} empty="No birthdays in the next 30 days." kind="birthday" />
-          <p className="ess-celebrate-label">Joining anniversaries</p>
-          <CelebrationList
-            items={celebrations.anniversaries}
-            empty="No joining anniversaries in the next 30 days."
-            kind="anniversary"
-          />
         </section>
 
         <section className="ess-panel">
@@ -579,42 +556,6 @@ export function EssHomePage() {
         </section>
       ) : null}
     </div>
-  );
-}
-
-function CelebrationList({
-  items,
-  empty,
-  kind,
-}: {
-  items: Celebration[];
-  empty: string;
-  kind: 'birthday' | 'anniversary';
-}) {
-  if (items.length === 0) return <p className="ess-empty">{empty}</p>;
-  return (
-    <ul className="ess-holiday-list">
-      {items.map((item) => {
-        const when = holidayWhen(item.date);
-        const note =
-          kind === 'birthday'
-            ? `Turns ${item.years}`
-            : `${item.years} year${item.years === 1 ? '' : 's'}`;
-        return (
-          <li key={`${kind}-${item.id}`}>
-            <Link to={`/ess/people/${item.id}`} className="ess-holiday-link ess-celebrate-link">
-              <EmployeePhoto src={item.photo} name={item.name} size="sm" />
-              <span>
-                <strong>{item.name}</strong>
-                <p className="ess-muted">
-                  {when.day} {when.month} · {note}
-                </p>
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 

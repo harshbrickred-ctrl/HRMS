@@ -8,20 +8,16 @@ import { Link } from 'react-router-dom';
 import { StatusChip } from '../ess/components/StatusChip';
 import { useAuth } from '../auth/AuthContext';
 import { fetchDirectory, type DirectoryPerson } from './hrApi';
-import {
-  auditLog,
-  jobs,
-  mailHealth,
-  useWorkspace,
-} from './workspaceMock';
+import { AdminPage, CommandPanel, MetricRow, MetricTile } from './admin';
 import { HrAttendanceAdminPage } from './HrAttendanceAdminPage';
+import { useWorkspace } from './workspaceMock';
 
 export { HrAttendanceAdminPage };
 export {
   HrOverviewPage,
   HrEmployeesPage,
   HrOrganizationPage,
-  HrLeaveAdminPage,
+  HrTeamDirectoryPage,
   HrDocumentsPage,
   HrWorkflowsPage,
   HrReportsPage,
@@ -599,188 +595,35 @@ export function HrMigrationPage() {
   );
 }
 
-export function AdminOverviewPage() {
-  const { settings } = useWorkspace();
-  const flags = Number(settings.smtp) + Number(settings.retention) + Number(settings.reminders);
-  return (
-    <div className="ess-section-stack">
-      <Insights
-        items={[
-          ['Audit events', auditLog.length],
-          ['Mail issues', mailHealth.filter((item) => item.status !== 'Delivered').length],
-          ['Flags on', flags],
-        ]}
-      />
-      <section className="ess-panel">
-        <h2>Platform</h2>
-        <ul className="ess-list">
-          <li className="ess-list-item">
-            <strong>Jobs</strong>
-            <span className="ess-muted">{jobs.filter((job) => job.status !== 'Ok').length} need a retry</span>
-          </li>
-          <li className="ess-list-item">
-            <strong>Identity</strong>
-            <span className="ess-muted">Role changes stay on Users & Roles</span>
-          </li>
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-export function AdminAuditPage() {
-  const [query, setQuery] = useState('');
-  const rows = auditLog.filter((item) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return `${item.actor} ${item.action}`.toLowerCase().includes(q);
-  });
-  return (
-    <div className="ess-section-stack">
-      <section className="ess-panel">
-        <div className="ess-att-toolbar">
-          <h2>Audit log</h2>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Filter actor or action"
-            aria-label="Filter audit log"
-          />
-        </div>
-        <ul className="ess-list">
-          {rows.map((item) => (
-            <li key={item.id} className="ess-list-item">
-              <strong>{item.action}</strong>
-              <span className="ess-list-meta">
-                <span>{item.actor}</span>
-                <span>{item.at}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-export function AdminMailPage() {
-  const issues = mailHealth.filter((item) => item.status !== 'Delivered').length;
-  return (
-    <div className="ess-section-stack">
-      <Insights
-        items={[
-          ['Messages', mailHealth.length],
-          ['Delivered', mailHealth.length - issues],
-          ['Need attention', issues],
-        ]}
-      />
-      <section className="ess-panel">
-        <h2>Delivery</h2>
-        <ul className="ess-list">
-          {mailHealth.map((item) => (
-            <li key={item.id} className="ess-list-item">
-              <div className="ess-leave-request-head">
-                <strong>{item.subject}</strong>
-                <StatusChip status={item.status} />
-              </div>
-              <span className="ess-muted">{item.to}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-export function AdminSettingsPage() {
-  const { settings, toggleSetting } = useWorkspace();
-  const rows: Array<{ key: 'smtp' | 'retention' | 'reminders'; label: string; detail: string }> = [
-    { key: 'smtp', label: 'SMTP', detail: 'Send mail through the configured provider' },
-    { key: 'retention', label: 'Retention labels', detail: 'Keep audit rows for the default window' },
-    { key: 'reminders', label: 'Reminder flag', detail: 'Queue the morning reminder job' },
-  ];
-  return (
-    <div className="ess-section-stack">
-      <section className="ess-panel">
-        <h2>System settings</h2>
-        <ul className="ess-list">
-          {rows.map((row) => (
-            <li key={row.key} className="ess-list-item">
-              <div className="ess-leave-request-head">
-                <strong>{row.label}</strong>
-                <button type="button" className="ess-btn" onClick={() => toggleSetting(row.key)}>
-                  {settings[row.key] ? 'On' : 'Off'}
-                </button>
-              </div>
-              <span className="ess-muted">{row.detail}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
-export function AdminJobsPage() {
-  return (
-    <div className="ess-section-stack">
-      <Insights
-        items={[
-          ['Jobs', jobs.length],
-          ['Healthy', jobs.filter((job) => job.status === 'Ok').length],
-          ['Retrying', jobs.filter((job) => job.status === 'Retrying').length],
-        ]}
-      />
-      <section className="ess-panel">
-        <h2>Scheduled jobs</h2>
-        <ul className="ess-list">
-          {jobs.map((job) => (
-            <li key={job.name} className="ess-list-item">
-              <div className="ess-leave-request-head">
-                <strong>{job.name}</strong>
-                <StatusChip status={job.status} />
-              </div>
-              <span className="ess-muted">Last run {job.lastRun}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
-  );
-}
-
 export function LeadershipOverviewPage() {
   const figures = useReportFigures();
   return (
-    <div className="ess-section-stack">
-      <Insights items={figures.slice(0, 3)} />
-      <p className="ess-att-facts">
-        <span>
-          Read only · <strong>{figures[3][1]}</strong> awaiting approval
-        </span>
-      </p>
-    </div>
+    <AdminPage
+      title="Leadership overview"
+      subtitle="Read-only organization signals."
+    >
+      <MetricRow>
+        <MetricTile label={figures[0][0]} value={figures[0][1]} to="/exec/reports" />
+        <MetricTile label={figures[1][0]} value={figures[1][1]} to="/exec/reports" />
+        <MetricTile label={figures[2][0]} value={figures[2][1]} to="/exec/reports" />
+        <MetricTile label={figures[3][0]} value={figures[3][1]} hint="Read only" to="/exec/reports" />
+      </MetricRow>
+    </AdminPage>
   );
 }
 
 export function LeadershipReportsPage() {
   const figures = useReportFigures();
   return (
-    <div className="ess-section-stack">
-      <section className="ess-panel">
-        <h2>Org figures</h2>
-        <ul className="ess-list">
-          {figures.map(([label, value]) => (
-            <li key={label} className="ess-list-item">
-              <div className="ess-leave-request-head">
-                <strong>{label}</strong>
-                <span>{value}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    <AdminPage title="Reports" subtitle="Organization-wide operational figures.">
+      <CommandPanel title="Org figures" meta="From reports/summary">
+        {figures.map(([label, value]) => (
+          <div key={label} className="admin-stat-row">
+            <strong>{label}</strong>
+            <span>{value}</span>
+          </div>
+        ))}
+      </CommandPanel>
+    </AdminPage>
   );
 }

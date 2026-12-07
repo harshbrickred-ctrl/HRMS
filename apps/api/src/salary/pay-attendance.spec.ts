@@ -24,6 +24,7 @@ describe('attendance pay', () => {
       leaves: [
         {
           code: 'CL',
+          unpaid: false,
           status: 'Approved',
           fromDate: '2026-11-03',
           toDate: '2026-11-03',
@@ -47,6 +48,7 @@ describe('attendance pay', () => {
       leaves: [
         {
           code: 'LOP',
+          unpaid: true,
           status: 'Pending',
           fromDate: '2026-11-02',
           toDate: '2026-11-02',
@@ -72,5 +74,27 @@ describe('attendance pay', () => {
     expect(sheet.present).toBe(1);
     expect(sheet.payableDays).toBe(1);
     expect(sheet.unpaidLeave).toBe(0);
+  });
+
+  it('treats any unpaid leave type as loss of pay, whatever its code', () => {
+    const sheet = buildAttendancePay({
+      dates: ['2026-11-02', '2026-11-03'],
+      holidays: [],
+      attendance: [{ date: '2026-11-03', status: 'present' }],
+      leaves: [
+        {
+          code: 'SABB',
+          unpaid: true,
+          status: 'Approved',
+          fromDate: '2026-11-02',
+          toDate: '2026-11-02',
+          halfStart: false,
+          halfEnd: false,
+        },
+      ],
+    });
+    expect(sheet.unpaidLeave).toBe(1);
+    expect(sheet.approvedUnpaidLeave).toBe(1);
+    expect(sheet.payableDays).toBe(1);
   });
 });

@@ -14,8 +14,9 @@ import {
 import { brand, useThemeColors } from '@/constants/theme';
 import { showToast } from '@/lib/toast';
 import { useAuth } from '@/lib/auth';
-import { LeaveApprovalsPanel } from '@/components/LeaveApprovalsPanel';
-import { HrEmployees, LiveExec, LiveHr, LiveManager } from '@/screens/liveWorkspace';
+import { AdminLeavePanel } from '@/components/AdminLeavePanel';
+import { AdminEmployees } from '@/screens/AdminEmployeesScreen';
+import { LiveExec, LiveHr, LiveManager } from '@/screens/liveWorkspace';
 import {
   fetchRoles,
   fetchUsers,
@@ -69,12 +70,12 @@ export function AdminScreen({ page }: { page: string }) {
     return <Denied title="Admin" />;
   }
 
-  if (page === 'employees') return <HrEmployees />;
+  if (page === 'employees') return <AdminEmployees />;
 
   if (page === 'leave') {
     return (
       <Screen title="Leave approvals" back>
-        <LeaveApprovalsPanel />
+        <AdminLeavePanel />
       </Screen>
     );
   }

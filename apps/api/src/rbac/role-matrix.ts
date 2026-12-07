@@ -1,13 +1,3 @@
-export const ROLE_CATALOG: { code: string; name: string }[] = [
-  { code: 'EMPLOYEE', name: 'Employee' },
-  { code: 'MANAGER', name: 'Manager' },
-  { code: 'HR_EXEC', name: 'HR Executive' },
-  { code: 'HR_HEAD', name: 'HR Head' },
-  { code: 'FINANCE_READ', name: 'Finance Read' },
-  { code: 'IT_ADMIN', name: 'IT Admin' },
-  { code: 'SECURITY_ADMIN', name: 'Security Admin' },
-  { code: 'LEADERSHIP_READ', name: 'Leadership Read' },
-  { code: 'MANAGEMENT_APPROVER', name: 'Management Appraisal Approver' },
 /**
  * PeopleOS role catalogue — aligned to
  * "HRMS Roles and Responsibilities: Departments and Features".
@@ -137,29 +127,30 @@ export const PERMISSIONS: { code: string; description: string }[] = [
   { code: 'payslip.self', description: 'View and download own payslips' },
   { code: 'payslip.manage', description: 'Upload and manage employee payslips' },
   { code: 'salary.manage', description: 'Upload salary structures and generate monthly pay' },
-  { code: 'tax.self', description: 'Declare investments, upload tax proofs, and request regime change' },
-  { code: 'tax.manage', description: 'Review tax declarations, proofs, and regime change requests' },
   { code: 'assets.self', description: 'View currently assigned assets and raise asset tickets' },
   { code: 'assets.manage', description: 'Manage the asset register, categories, assignments, and history' },
   { code: 'assets.tickets.manage', description: 'Handle asset issues, queries, and new-asset requests' },
-  { code: 'appraisal.self', description: 'View and submit own appraisals' },
-  { code: 'appraisal.team.read', description: 'View assigned team appraisals' },
-  { code: 'appraisal.manager.review', description: 'Review and decide assigned team appraisals' },
-  { code: 'appraisal.hr.read', description: 'View tenant appraisal records for HR review' },
-  { code: 'appraisal.hr.review', description: 'Review, return, reject, and approve appraisals as HR' },
-  { code: 'appraisal.cycle.manage', description: 'Create, configure, and launch appraisal cycles' },
-  { code: 'appraisal.management.review', description: 'Approve or reject HR-approved appraisals' },
-  { code: 'appraisal.compensation.read', description: 'View confidential compensation and promotion recommendations' },
-  { code: 'appraisal.admin.read', description: 'View appraisal progress and review data for administration' },
-  { code: 'bulletin.manage', description: 'Post, edit, and remove company bulletin notices' },
+  // Admin portal. Held by the platform administrator only, never by an HR / IT / finance role.
+  { code: 'admin.workforce.manage', description: 'Admin: employees, organization and team directory' },
+  { code: 'admin.leave.manage', description: 'Admin: leave types, policies, holidays, accrual and reports' },
+  { code: 'admin.attendance.manage', description: 'Admin: shifts, holidays, devices and the attendance register' },
+  { code: 'admin.payroll.manage', description: 'Admin: salary, payslips and payouts' },
+  { code: 'admin.documents.manage', description: 'Admin: employee documents, workflows and alumni' },
+  { code: 'admin.assets.manage', description: 'Admin: asset register, allocations and tickets' },
+  { code: 'admin.reports.read', description: 'Admin: organization reports' },
 ];
 
-const SELF = ['attendance.self', 'leave.self', 'helpdesk.self', 'payslip.self', 'tax.self', 'assets.self'] as const;
+/** Every admin.* permission, in one place for the admin controllers and the cutover. */
+export const ADMIN_PERMISSION_CODES = PERMISSIONS.map((permission) => permission.code).filter((code) =>
+  code.startsWith('admin.'),
+);
+
+const SELF = ['attendance.self', 'leave.self', 'helpdesk.self', 'payslip.self', 'assets.self'] as const;
 
 /** role code → permission codes (existing product features only). */
 export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
   EMP: [...SELF],
-  ALU: ['payslip.self', 'tax.self', 'leave.self'],
+  ALU: ['payslip.self', 'leave.self'],
   MGR: [
     'reports.read',
     'attendance.self',
@@ -168,7 +159,6 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'leave.self',
     'leave.team.read',
     'leave.approve',
-    'appraisal.admin.read',
     'helpdesk.self',
     'payslip.self',
     'assets.self',
@@ -188,19 +178,9 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'helpdesk.self',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'payslip.self',
-    'tax.self',
     'assets.self',
-    'bulletin.manage',
   ],
-  HR_HEAD: [
-    'appraisal.self',
-    'appraisal.hr.read',
-    'appraisal.hr.review',
-    'appraisal.cycle.manage',
-    'appraisal.compensation.read',
-    'appraisal.admin.read',
   HRH: [
     'rbac.read',
     'audit.read',
@@ -218,21 +198,11 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'helpdesk.self',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'payslip.self',
-    'tax.self',
     'assets.self',
     'assets.manage',
     'assets.tickets.manage',
-    'bulletin.manage',
   ],
-  LEADERSHIP_READ: ['audit.read', 'reports.read'],
-  MANAGEMENT_APPROVER: ['appraisal.management.review', 'appraisal.compensation.read'],
-  FINANCE_READ: ['reports.read', 'payslip.self'],
-  MANAGER: [
-    'appraisal.self',
-    'appraisal.team.read',
-    'appraisal.manager.review',
   HRBP: [
     'hr.manage',
     'reports.read',
@@ -243,57 +213,34 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'helpdesk.manage',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
     'salary.manage',
-    'tax.manage',
     'assets.self',
   ],
-  HR_EXEC: [
-    'appraisal.self',
-    'appraisal.hr.read',
-    'appraisal.hr.review',
-    'appraisal.cycle.manage',
-    'appraisal.compensation.read',
-    'appraisal.admin.read',
-  REC: ['reports.read', 'leave.self', 'helpdesk.self', 'payslip.self', 'tax.self', 'assets.self'],
+  REC: ['reports.read', 'leave.self', 'helpdesk.self', 'payslip.self', 'assets.self'],
   PAY: [
     'reports.read',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'payslip.self',
-    'tax.self',
     'hr.manage',
     'attendance.self',
     'leave.self',
     'helpdesk.self',
     'assets.self',
   ],
-  LP: ['reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self', 'tax.self', 'assets.self'],
+  LP: ['reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self', 'assets.self'],
   FIN: [
     'reports.read',
     'audit.read',
     'payslip.self',
-    'tax.self',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'attendance.self',
     'leave.self',
     'helpdesk.self',
     'assets.self',
   ],
-  ACC: [
-    'reports.read',
-    'salary.manage',
-    'tax.manage',
-    'payslip.self',
-    'tax.self',
-    'attendance.self',
-    'leave.self',
-    'helpdesk.self',
-    'assets.self',
-  ],
+  ACC: ['reports.read', 'salary.manage', 'payslip.self', 'attendance.self', 'leave.self', 'helpdesk.self', 'assets.self'],
   ITA: [
     'attendance.self',
     'attendance.device.manage',
@@ -304,10 +251,10 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'assets.tickets.manage',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
   ],
-  // Main platform admin: every permission in the product.
-  SYS: PERMISSIONS.map((permission) => permission.code),
+  // Platform admin: owns identity and audit, plus the admin.* module permissions. It holds none of the HR,
+  // finance, IT or leadership permissions, so it cannot call those roles' endpoints.
+  SYS: ['rbac.assign', 'rbac.read', 'identity.manage', 'audit.read', ...ADMIN_PERMISSION_CODES],
   ADM: [
     'assets.self',
     'assets.manage',
@@ -316,9 +263,8 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'attendance.self',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
   ],
-  LEG: ['audit.read', 'reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self', 'tax.self'],
+  LEG: ['audit.read', 'reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self'],
   AUD: ['audit.read', 'reports.read'],
   EXEC: [
     'audit.read',
@@ -327,10 +273,8 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'attendance.self',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
     'assets.self',
   ],
-  EMPLOYEE: ['attendance.self', 'leave.self', 'helpdesk.self', 'payslip.self', 'assets.self', 'appraisal.self'],
 };
 
 // Keep legacy codes working until every token is refreshed after migration.

@@ -1,6 +1,6 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
-import { userHasAnyRole } from '../workspace/roleCatalog';
+import { defaultHomePath, userHasAnyRole } from '../workspace/roleCatalog';
 import type { ReactNode } from 'react';
 
 export function ProtectedRoute({
@@ -34,11 +34,11 @@ export function ProtectedRoute({
   }
 
   if (roles?.length && !userHasAnyRole(user.roles, roles)) {
-    return <Navigate to="/ess" replace />;
+    return <Navigate to={defaultHomePath(user.roles)} replace />;
   }
 
   if (permission && !can(permission)) {
-    return <Navigate to="/ess" replace />;
+    return <Navigate to={defaultHomePath(user.roles)} replace />;
   }
 
   return children;

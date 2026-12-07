@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { defaultHomePath } from "../workspace/roleCatalog";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { enter, fadeTransition, loginEase } from "./login/motion";
 import "./LoginPage.css";
@@ -51,7 +52,7 @@ export function LoginPage() {
   }, [error, errorTick]);
 
   if (!loading && user) {
-    return <Navigate to="/ess" replace />;
+    return <Navigate to={defaultHomePath(user.roles)} replace />;
   }
 
   async function onSubmit(e: FormEvent) {
@@ -60,8 +61,8 @@ export function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(email.trim(), password);
-      navigate("/ess", { replace: true });
+      const me = await login(email.trim(), password);
+      navigate(defaultHomePath(me.roles), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in");
       setErrorTick((tick) => tick + 1);

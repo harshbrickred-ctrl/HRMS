@@ -9,35 +9,24 @@ import {
 } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import {
-  adjustMyLeave,
   downloadMyDocument,
   fetchMyEmployee,
   viewMyDocument,
 } from '../../workspace/hrApi';
-import { setApprovalStatus, submitApproval } from '../../workspace/workspaceMock';
+import { fetchMyLeave } from '../../workspace/leaveApi';
+import { submitApproval } from '../../workspace/workspaceMock';
 import {
   approverFor,
   createInitialEssState,
   personForLogin,
   profileForPerson,
-  workingDaysBetween,
   type AttendanceDay,
   type CorrectionRequest,
   type EssDocument,
   type EssState,
   type HelpTicket,
-  type LeaveRequest,
   type ProfileContacts,
 } from './essMock';
-
-export type ApplyLeaveInput = {
-  typeCode: string;
-  startDate: string;
-  endDate: string;
-  halfDayStart: boolean;
-  halfDayEnd: boolean;
-  reason: string;
-};
 
 export type ApplyCorrectionInput = {
   date: string;
@@ -113,10 +102,6 @@ export type CreateTicketInput = {
 };
 
 type EssDataContextValue = EssState & {
-  applyLeave: (
-    input: ApplyLeaveInput,
-  ) => Promise<{ ok: true } | { ok: false; error: string }>;
-  withdrawLeave: (id: string) => Promise<void>;
   punchIn: (date: string) => void;
   punchOut: (date: string) => void;
   requestCorrection: (
@@ -172,21 +157,6 @@ function nextId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function adjustBalance(
-  balances: EssState['leaveBalances'],
-  typeCode: string,
-  deltaPending: number,
-  deltaUsed = 0,
-) {
-  return balances.map((b) => {
-    if (b.code !== typeCode) return b;
-    const pending = Math.max(0, b.pending + deltaPending);
-    const used = Math.max(0, b.used + deltaUsed);
-    const available = Math.max(0, b.entitled - used - pending);
-    return { ...b, pending, used, available };
-  });
-}
-
 function shortDate(iso: string) {
   return new Date(`${iso}T12:00:00`).toLocaleDateString('en-IN', {
     day: 'numeric',
@@ -210,7 +180,6 @@ export function EssDataProvider({ children }: { children: ReactNode }) {
         setEmployment(employee);
         setState((prev) => ({
           ...prev,
-          leaveBalances: employee.leaveBalances ?? prev.leaveBalances,
           documents: [
             ...prev.documents.filter((doc) => doc.owner === 'company'),
             ...(employee.documents ?? []).map((doc) => ({
@@ -228,6 +197,34 @@ export function EssDataProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         if (!cancelled) setEmployment(null);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.email]);
+
+  // Holidays and balances come from the same source Leave Admin manages.
+  useEffect(() => {
+    if (!user?.email) return;
+    let cancelled = false;
+    fetchMyLeave()
+      .then((leave) => {
+        if (cancelled) return;
+        setState((prev) => ({
+          ...prev,
+          holidays: leave.holidays,
+          leaveBalances: leave.balances
+            .filter((item) => item.usesBalance !== false)
+            .map((item) => ({
+              code: item.code,
+              type: item.type,
+              entitled: item.entitled,
+              used: item.used,
+              pending: item.pending,
+              available: item.available,
+            })),
+        }));
+      })
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -252,138 +249,6 @@ export function EssDataProvider({ children }: { children: ReactNode }) {
   const clearToast = useCallback(() => {
     setState((prev) => ({ ...prev, toast: null }));
   }, []);
-
-  const applyLeave = useCallback(
-    async (input: ApplyLeaveInput): Promise<{ ok: true } | { ok: false; error: string }> => {
-      const balance = state.leaveBalances.find((b) => b.code === input.typeCode);
-      if (!balance) return { ok: false, error: 'Unknown leave type.' };
-      if (!input.startDate || !input.endDate) {
-        return { ok: false, error: 'Start and end dates are required.' };
-      }
-      if (input.endDate < input.startDate) {
-        return { ok: false, error: 'End date cannot be before start date.' };
-      }
-
-      const days = workingDaysBetween(
-        input.startDate,
-        input.endDate,
-        state.holidays,
-        input.halfDayStart,
-        input.halfDayEnd,
-        input.typeCode === 'EL',
-      );
-      if (days <= 0) {
-        return { ok: false, error: 'Selected range has no working days.' };
-      }
-      const uncapped = balance.code === 'LOP';
-      if (!uncapped && days > balance.available) {
-        return {
-          ok: false,
-          error: `Only ${balance.available} day(s) available for ${balance.type}.`,
-        };
-      }
-
-      const me = personForLogin(user?.email, state.people);
-      const approver = me ? approverFor(me, state.people) : undefined;
-      const request: LeaveRequest = {
-        id: nextId('lr'),
-        type: balance.type,
-        typeCode: balance.code,
-        startDate: input.startDate,
-        endDate: input.endDate,
-        halfDayStart: input.halfDayStart,
-        halfDayEnd: input.halfDayEnd,
-        days,
-        reason: input.reason.trim(),
-        status: 'Pending',
-        submittedAt: new Date().toISOString(),
-        approverName: approver?.name,
-      };
-      const dateLabel =
-        input.startDate === input.endDate
-          ? shortDate(input.startDate)
-          : `${shortDate(input.startDate)} – ${shortDate(input.endDate)}`;
-
-      if (me && approver) {
-        submitApproval({
-          id: request.id,
-          kind: 'Leave',
-          person: me.name,
-          personId: me.id,
-          approverId: approver.id,
-          approverName: approver.name,
-          summary: `${balance.type} · ${dateLabel} · ${input.reason.trim()}`,
-        });
-      }
-
-      let leaveBalances = uncapped
-        ? state.leaveBalances
-        : adjustBalance(state.leaveBalances, balance.code, days);
-      if (!uncapped) {
-        try {
-          const updated = await adjustMyLeave(balance.code, days, 'apply');
-          if (updated.leaveBalances) leaveBalances = updated.leaveBalances;
-        } catch (err) {
-          const text = err instanceof Error ? err.message : '';
-          if (!text.includes('No employee record')) {
-            return { ok: false, error: text || 'Could not update the leave balance.' };
-          }
-        }
-      }
-
-      setState((prev) => ({
-        ...prev,
-        leaveRequests: [request, ...prev.leaveRequests],
-        leaveBalances,
-        notifications: [
-          {
-            id: nextId('n'),
-            title: 'Leave submitted',
-            body: `${balance.type} for ${input.startDate} → ${input.endDate} is with ${approver?.name ?? 'your manager'}.`,
-            createdAt: new Date().toISOString(),
-            read: false,
-            href: '/ess/leave',
-            type: 'leave',
-          },
-          ...prev.notifications,
-        ],
-        toast: `Leave request sent to ${approver?.name ?? 'your manager'}.`,
-      }));
-      return { ok: true };
-    },
-    [state.holidays, state.leaveBalances, state.people, user?.email],
-  );
-
-  const withdrawLeave = useCallback(async (id: string) => {
-    const current = state.leaveRequests.find((request) => request.id === id);
-    if (!current || current.status !== 'Pending') return;
-    let leaveBalances = state.leaveBalances;
-    if (current.typeCode !== 'LOP') {
-      try {
-        const updated = await adjustMyLeave(current.typeCode, current.days, 'withdraw');
-        if (updated.leaveBalances) leaveBalances = updated.leaveBalances;
-      } catch (err) {
-        const text = err instanceof Error ? err.message : '';
-        if (!text.includes('No employee record')) {
-          setState((prev) => ({
-            ...prev,
-            toast: text || 'Could not update the leave balance.',
-          }));
-          return;
-        }
-        leaveBalances = adjustBalance(state.leaveBalances, current.typeCode, -current.days);
-      }
-    }
-    setApprovalStatus(id, 'Withdrawn');
-    setState((prev) => ({
-      ...prev,
-      leaveRequests: prev.leaveRequests.map((request) =>
-        request.id === id ? { ...request, status: 'Withdrawn' as const } : request,
-      ),
-      leaveBalances,
-      toast: 'Leave request withdrawn.',
-    }));
-  }, [state.leaveBalances, state.leaveRequests]);
 
   const punchIn = useCallback((date: string) => {
     setState((prev) => {
@@ -603,8 +468,6 @@ export function EssDataProvider({ children }: { children: ReactNode }) {
       return {
         ...state,
         profile,
-        applyLeave,
-        withdrawLeave,
         punchIn,
         punchOut,
         requestCorrection,
@@ -625,8 +488,6 @@ export function EssDataProvider({ children }: { children: ReactNode }) {
       state,
       user,
       employment,
-      applyLeave,
-      withdrawLeave,
       punchIn,
       punchOut,
       requestCorrection,

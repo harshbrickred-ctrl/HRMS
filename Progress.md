@@ -20,7 +20,7 @@
 | C-008 | RBAC foundation (roles, permissions, assign UI) | Completed | 2026-09-17. SRS role catalog; PermissionsGuard; assign/revoke; 403 verified |
 | C-009 | Five-portal app shell (ESS/Manager/HR/Admin/Exec) | Completed | 2026-09-17. Superseded by C-011 — portal switcher model retired |
 | C-010 | Forgot password via email OTP | Completed | 2026-09-17. Request/verify/confirm; Mailpit Stage A; anti-enumeration; session revoke |
-| C-011 | Unified shell + role-grouped nav (Me/Team/HR/Admin/Leadership) | Completed | 2026-09-22. D-028; no portal switcher; smart Home teasers; path namespaces kept |
+| C-011 | Unified shell + role-grouped nav (Me/Team/HR/Admin/Leadership) | Completed | 2026-09-22. D-028 → D-041; no portal switcher; Admin/Leadership exclude ESS; path namespaces kept |
 | C-012 | Dark mode (light / dark / system) | Completed | 2026-09-22. D-029; Design44 semantic tokens; localStorage; shell + auth toggle |
 | C-013 | Shell UX depth (collapse + icons) | Completed | 2026-09-23. D-030; Lucide nav icons; section dividers; elevated main pad |
 | C-014 | Expo mobile app + web Mobile preview | Completed | 2026-09-23. D-031; Design44 in-web demo from login icon + `/mobile`; Expo ESS client |

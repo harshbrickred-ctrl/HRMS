@@ -1,0 +1,206 @@
+.hr-td {
+  display: grid;
+  gap: 16px;
+}
+
+.hr-td-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.hr-td-bar h1 {
+  margin: 0 0 4px;
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+
+.hr-td-bar p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  max-width: 42rem;
+}
+
+.hr-td-alert {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--chip-danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 14px;
+}
+
+.hr-td-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.hr-td-create input,
+.hr-td-create select,
+.hr-td-list-head input {
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  background: var(--surface-elevated);
+  color: var(--ink);
+}
+
+.hr-td-workspace {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) minmax(220px, 300px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.hr-td-rail,
+.hr-td-list,
+.hr-td-detail {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-height: 420px;
+}
+
+.hr-td-rail h2,
+.hr-td-list-head h2,
+.hr-td-detail-head h2,
+.hr-td-people-block h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.hr-td-dept,
+.hr-td-team {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  padding: 8px 10px;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.hr-td-dept span,
+.hr-td-team span,
+.hr-td-detail-head p,
+.hr-td-people span span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.hr-td-dept.is-selected,
+.hr-td-team.is-selected {
+  border-color: var(--line);
+  background: var(--surface-elevated);
+}
+
+.hr-td-list ul,
+.hr-td-people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.hr-td-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.hr-td-list-head input {
+  flex: 1 1 140px;
+}
+
+.hr-td-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.hr-td-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hr-td-people-block {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.hr-td-people li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+}
+
+.hr-td-people li > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hr-td-people li .ess-btn {
+  margin-left: auto;
+}
+
+.hr-td-badge {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.hr-td-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+@media (max-width: 960px) {
+  .hr-td-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .hr-td-rail,
+  .hr-td-list,
+  .hr-td-detail {
+    min-height: 0;
+  }
+}

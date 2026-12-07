@@ -7,7 +7,7 @@ import { fetchMyAttendance, punchMe, uiStatus } from '@/lib/attendanceApi';
 import { showToast } from '@/lib/toast';
 import { useAuth } from '@/lib/auth';
 import { fetchMyEmployee, personName, type HrEmployee } from '@/lib/hrApi';
-import { ensureChristmas, fetchMyLeave, type LeaveRequestDto } from '@/lib/leaveApi';
+import { fetchMyLeave, type LeaveRequestDto } from '@/lib/leaveApi';
 import { fetchNotifications, type NotificationDto } from '@/lib/notificationsApi';
 import { fetchMyPayslips, type PayslipDto } from '@/lib/payslipApi';
 import { hrefToRoute } from '@/lib/routes';
@@ -74,7 +74,7 @@ export default function HomeScreen() {
           ),
         );
         setPendingLeave(data.requests.filter((request) => request.status === 'Pending'));
-        setHolidays(ensureChristmas(data.holidays));
+        setHolidays(data.holidays);
       })
       .catch(() => undefined);
     void fetchNotifications()
@@ -99,7 +99,7 @@ export default function HomeScreen() {
   const firstName = employee?.firstName || user?.email?.split('@')[0] || 'there';
   const title = employee?.designation || 'Employee';
   const unread = notifications.filter((item) => !item.read).slice(0, 3);
-  const upcomingSorted = ensureChristmas(holidays)
+  const upcomingSorted = holidays
     .filter((holiday) => holiday.date.slice(0, 10) >= today)
     .sort((a, b) => a.date.localeCompare(b.date));
   const upcomingSlice = upcomingSorted.slice(0, 4);
@@ -110,9 +110,8 @@ export default function HomeScreen() {
       : upcomingSlice;
   const latest = payslips[0];
   const isSys = hasRole('SYS') || hasRole('SECURITY_ADMIN');
-  const isManager = isSys || hasRole('MGR') || hasRole('MANAGER');
+  const isManager = hasRole('MGR') || hasRole('MANAGER');
   const isHr =
-    isSys ||
     hasRole('HRA') ||
     hasRole('HRH') ||
     hasRole('HRBP') ||
@@ -121,7 +120,7 @@ export default function HomeScreen() {
     hasRole('HR_HEAD');
   const isIt = hasRole('ITA') || hasRole('ADM') || hasRole('IT_ADMIN');
   const canAssignRoles = can('rbac.assign');
-  const isLeadership = isSys || hasRole('EXEC') || hasRole('LEADERSHIP_READ') || hasRole('FIN');
+  const isLeadership = hasRole('EXEC') || hasRole('LEADERSHIP_READ') || hasRole('FIN');
   const roleLinks: Array<{ href: string; label: string }> = [
     ...(isManager
       ? [
@@ -142,7 +141,7 @@ export default function HomeScreen() {
           { href: '/admin/employees', label: 'Employees' },
         ]
       : []),
-    ...(canAssignRoles ? [{ href: '/admin/roles', label: 'Users & Roles' }] : []),
+    ...(isSys && canAssignRoles ? [{ href: '/admin/roles', label: 'Users & Roles' }] : []),
     ...(isIt
       ? [
           { href: '/it/assets', label: 'Asset register' },

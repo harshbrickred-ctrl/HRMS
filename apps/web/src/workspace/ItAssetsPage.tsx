@@ -182,12 +182,18 @@ export function ItAssetsPage() {
   const filtered = FILTER_KEYS.some((key) => filters[key]);
 
   return (
-    <div className="it-assets">
-      <div className="it-head">
-        <p className="it-assets-note">
-          {ready ? `${assets.length} asset${assets.length === 1 ? '' : 's'} shown` : 'Loading…'}. Open an asset to see its details and history.
-        </p>
-        <div className="ess-actions">
+    <div className="it-assets admin-page">
+      <header className="admin-page-head">
+        <div>
+          <h1>Asset register</h1>
+          <p className="admin-page-sub">
+            {ready
+              ? `${assets.length} asset${assets.length === 1 ? '' : 's'} shown`
+              : 'Loading…'}
+            . Open an asset to see its details and history.
+          </p>
+        </div>
+        <div className="admin-page-actions ess-actions">
           <button type="button" className="ess-btn" disabled={categories.length === 0} onClick={() => setImporting(true)}>
             Import from Excel
           </button>
@@ -201,7 +207,7 @@ export function ItAssetsPage() {
             Add asset
           </Link>
         </div>
-      </div>
+      </header>
       <p className="it-assets-note">
         Import and export use the columns of the asset register sheet, from S.No to Remarks. Export follows the filters below.{' '}
         <button type="button" className="it-linkbtn" onClick={downloadSheetSample}>

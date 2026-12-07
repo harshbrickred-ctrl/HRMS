@@ -40,12 +40,6 @@ export type Holiday = {
   name: string;
 };
 
-export function ensureChristmas<T extends { date: string; name: string }>(items: T[]): T[] {
-  const date = `${new Date().getFullYear()}-12-25`;
-  if (items.some((item) => item.date.slice(0, 10) === date)) return items;
-  return [...items, { date, name: 'Christmas' } as T];
-}
-
 export type AttendanceDay = {
   date: string;
   status: AttendanceStatus;

@@ -5,23 +5,16 @@ import { fetchHrEmployees } from './hrApi';
 import { fetchReportSummary, fetchWorkflowQueues } from './reportsApi';
 import { HrDocumentsPage } from './HrDocumentsPage';
 import { HrEmployeesPage } from './HrEmployeesPage';
-import { HrLeaveAdminPage } from './HrLeaveAdminPage';
 import { HrOrganizationPage } from './HrOrganizationPage';
+import { HrTeamDirectoryPage } from './HrTeamDirectoryPage';
+import { AdminPage, CommandPanel, MetricRow, MetricTile } from './admin';
 
-export { HrDocumentsPage, HrEmployeesPage, HrLeaveAdminPage, HrOrganizationPage };
-
-function Insights({ items }: { items: Array<[string, string | number]> }) {
-  return (
-    <div className="ess-insights">
-      {items.map(([label, value]) => (
-        <article key={label} className="ess-panel ess-insight">
-          <p className="ess-muted">{label}</p>
-          <p className="ess-insight-value">{value}</p>
-        </article>
-      ))}
-    </div>
-  );
-}
+export {
+  HrDocumentsPage,
+  HrEmployeesPage,
+  HrOrganizationPage,
+  HrTeamDirectoryPage,
+};
 
 export function HrOverviewPage() {
   const { imports } = useWorkspace();
@@ -42,32 +35,33 @@ export function HrOverviewPage() {
   }, []);
 
   return (
-    <div className="ess-section-stack">
-      <Insights
-        items={[
-          ['Employees', people],
-          ['Incomplete profiles', incomplete],
-          ['Import rows', imports.length],
-        ]}
-      />
-      <section className="ess-panel">
-        <h2>Queues</h2>
-        <ul className="ess-list">
-          <li className="ess-list-item">
-            <strong>Profiles</strong>
-            <span className="ess-muted">
-              {incomplete} people missing a department, location, or designation
-            </span>
-          </li>
-          <li className="ess-list-item">
-            <strong>Imports</strong>
-            <span className="ess-muted">
-              {imports.length === 0 ? 'No files recorded yet' : `${imports.length} recorded`}
-            </span>
-          </li>
-        </ul>
-      </section>
-    </div>
+    <AdminPage
+      title="People"
+      subtitle="Workforce snapshot and profile completeness."
+      actions={
+        <Link to="/hr/employees" className="ess-btn ess-btn-primary">
+          Employees
+        </Link>
+      }
+    >
+      <MetricRow>
+        <MetricTile label="Employees" value={people} to="/hr/employees" />
+        <MetricTile label="Incomplete profiles" value={incomplete} hint="Dept, location, or title" to="/hr/employees" />
+        <MetricTile label="Import rows" value={imports.length} />
+      </MetricRow>
+      <CommandPanel title="Queues" meta="Open work for HR">
+        <div className="admin-stat-row">
+          <strong>Profiles</strong>
+          <span>
+            {incomplete} people missing a department, location, or designation
+          </span>
+        </div>
+        <div className="admin-stat-row">
+          <strong>Imports</strong>
+          <span>{imports.length === 0 ? 'No files recorded yet' : `${imports.length} recorded`}</span>
+        </div>
+      </CommandPanel>
+    </AdminPage>
   );
 }
 
@@ -105,55 +99,48 @@ export function HrWorkflowsPage() {
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load queues.'));
   }, []);
   const stuck = queues.reduce((sum, item) => sum + item.stuck, 0);
-  const withTax = [{ id: 'tax', name: 'Tax reviews', stuck: 0, href: '/hr/tax' }, ...queues];
   return (
-    <div className="ess-section-stack">
-      <Insights
-        items={[
-          ['Queues', withTax.length],
-          ['Stuck', stuck],
-          ['Clear', queues.filter((item) => item.stuck === 0).length],
-        ]}
-      />
+    <AdminPage title="Workflows" subtitle="Live approval and verification queues.">
+      <MetricRow>
+        <MetricTile label="Queues" value={queues.length} />
+        <MetricTile label="Stuck" value={stuck} hint={stuck ? 'Needs attention' : 'Clear'} />
+        <MetricTile label="Clear" value={queues.filter((item) => item.stuck === 0).length} />
+      </MetricRow>
       {error ? <p className="ess-alert">{error}</p> : null}
-      <section className="ess-panel">
-        <h2>Live queues</h2>
-        <ul className="ess-list">
-          {withTax.map((item) => (
-            <li key={item.id} className="ess-list-item">
-              <div className="ess-leave-request-head">
-                <strong>{item.name}</strong>
-                <span>{item.stuck} stuck</span>
-              </div>
+      <CommandPanel title="Live queues">
+        {queues.map((item) => (
+          <div key={item.id} className="admin-stat-row">
+            <strong>{item.name}</strong>
+            <span>
+              {item.stuck} stuck ·{' '}
               <Link to={item.href} className="ess-btn ess-btn-ghost">
                 Open
               </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+            </span>
+          </div>
+        ))}
+      </CommandPanel>
+    </AdminPage>
   );
 }
 
 export function HrReportsPage() {
   const figures = useReportFigures();
   return (
-    <div className="ess-section-stack">
-      <Insights items={figures} />
-      <section className="ess-panel">
-        <h2>This month</h2>
-        <ul className="ess-list">
-          {figures.map(([label, value]) => (
-            <li key={label} className="ess-list-item">
-              <div className="ess-leave-request-head">
-                <strong>{label}</strong>
-                <span>{value}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+    <AdminPage title="HR reports" subtitle="Operational figures for this month.">
+      <MetricRow>
+        {figures.map(([label, value]) => (
+          <MetricTile key={label} label={label} value={value} />
+        ))}
+      </MetricRow>
+      <CommandPanel title="This month">
+        {figures.map(([label, value]) => (
+          <div key={label} className="admin-stat-row">
+            <strong>{label}</strong>
+            <span>{value}</span>
+          </div>
+        ))}
+      </CommandPanel>
+    </AdminPage>
   );
 }

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,29 +13,31 @@ import { randomUUID } from 'crypto';
 import path from 'path';
 import { Readable } from 'stream';
 import { AttendanceService } from '../attendance/attendance.service';
-import { specialAllowanceFromCtc, structureFromCtc } from '../salary/salary-calc';
 import { PrismaService } from '../prisma/prisma.service';
 import { rolesSeniorToActor, SYSTEM_ADMIN_CODES } from '../rbac/role-matrix';
-import { LEAVE_CATALOG, leaveTypeName } from './leave-catalog';
+import { LeaveEntitlementService } from '../leave/leave-entitlement.service';
 import type {
-  AdjustLeaveDto,
   CreateEmployeeDto,
   CreateTeamDto,
   NameDto,
   UpdateEmployeeDto,
-  InsuranceDto,
-  UpdateLeaveBalancesDto,
   UpdateTeamDto,
 } from './dto/hr.dto';
 
 const UPLOAD_ROOT = path.join(process.cwd(), 'uploads');
 const ALLOWED_EXT = new Set(['pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx']);
+const ALLOWED_PHOTO_EXT = new Set(['png', 'jpg', 'jpeg', 'webp']);
+const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
 
 const employeeInclude = {
   user: { include: { roles: { include: { role: true } } } },
   department: true,
   location: true,
   team: true,
+  grade: true,
+  level: true,
+  designationMaster: true,
+  employmentTypeMaster: true,
   manager: true,
   leaveBalances: { orderBy: { code: 'asc' as const } },
   documents: {
@@ -46,11 +49,9 @@ const employeeInclude = {
       uploadedAt: true,
     },
   },
-  insurances: { orderBy: { expiryDate: 'desc' as const } },
   salaryStructure: {
     select: {
       monthlyGross: true,
-      ctc: true,
       basic: true,
       hra: true,
       da: true,
@@ -59,7 +60,6 @@ const employeeInclude = {
       dailyAllowance: true,
       gratuityMonthly: true,
       leaveEncashment: true,
-      insurance: true,
     },
   },
 } satisfies Prisma.EmployeeInclude;
@@ -70,41 +70,6 @@ function available(entitled: number, used: number, pending: number) {
   return entitled - used - pending;
 }
 
-function calendarDate(value: string) {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
-    throw new BadRequestException('Date is not valid.');
-  }
-  return date;
-}
-
-function dateOnly(value: Date | null) {
-  return value ? value.toISOString().slice(0, 10) : null;
-}
-
-const CELEBRATION_DAYS = 30;
-
-function upcomingOccurrence(stored: Date, today: Date) {
-  const [year, month, day] = stored.toISOString().slice(0, 10).split('-').map(Number);
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const end = new Date(start);
-  end.setDate(end.getDate() + CELEBRATION_DAYS);
-  let next = new Date(start.getFullYear(), month - 1, day);
-  if (next.getMonth() !== month - 1) next = new Date(start.getFullYear(), 1, 28);
-  if (next < start) {
-    next = new Date(start.getFullYear() + 1, month - 1, day);
-    if (next.getMonth() !== month - 1) next = new Date(start.getFullYear() + 1, 1, 28);
-  }
-  if (next > end) return null;
-  return { date: next, years: next.getFullYear() - year };
-}
-
-function isoDay(value: Date) {
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${value.getFullYear()}-${month}-${day}`;
-}
-
 function blankToNull(value: string | null | undefined) {
   if (value == null) return null;
   const trimmed = value.trim();
@@ -113,6 +78,7 @@ function blankToNull(value: string | null | undefined) {
 
 type PayInput = {
   bankName?: string;
+  bankBranch?: string;
   ifscCode?: string;
   bankAccountNumber?: string;
   basic?: number;
@@ -125,6 +91,83 @@ type PayInput = {
   ctc?: number;
 };
 
+function parseOptionalDate(value: string | null | undefined) {
+  if (value == null || value === '') return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestException('Enter a valid date.');
+  }
+  return date;
+}
+
+function masterProfileData(
+  dto: CreateEmployeeDto | UpdateEmployeeDto,
+  mode: 'create' | 'update',
+) {
+  const data: Prisma.EmployeeUncheckedUpdateInput = {};
+  if (mode === 'create' || dto.dateOfBirth !== undefined) {
+    data.dateOfBirth = parseOptionalDate(dto.dateOfBirth ?? null);
+  }
+  if (mode === 'create' || dto.gender !== undefined) {
+    data.gender = (dto.gender ?? '').trim();
+  }
+  if (mode === 'create' || dto.phone !== undefined) {
+    data.phone = (dto.phone ?? '').trim();
+  }
+  if (mode === 'create' || dto.dateOfJoining !== undefined) {
+    data.dateOfJoining = parseOptionalDate(dto.dateOfJoining ?? null);
+  }
+  if (mode === 'create' || dto.probationDays !== undefined) {
+    data.probationDays = dto.probationDays ?? null;
+  }
+  if (mode === 'create' || dto.emergencyContactName !== undefined) {
+    data.emergencyContactName = (dto.emergencyContactName ?? '').trim();
+  }
+  if (mode === 'create' || dto.emergencyContactPhone !== undefined) {
+    data.emergencyContactPhone = (dto.emergencyContactPhone ?? '').trim();
+  }
+  if (mode === 'create' || dto.fatherName !== undefined) {
+    data.fatherName = (dto.fatherName ?? '').trim();
+  }
+  if (mode === 'create' || dto.spouseName !== undefined) {
+    data.spouseName = (dto.spouseName ?? '').trim();
+  }
+  if (mode === 'create' || dto.aadhaarNumber !== undefined) {
+    data.aadhaarNumber = (dto.aadhaarNumber ?? '').replace(/\s/g, '');
+  }
+  if (mode === 'create' || dto.employmentType !== undefined) {
+    data.employmentType = (dto.employmentType ?? '').trim();
+  }
+  if (mode === 'create' || dto.panNumber !== undefined) {
+    data.panNumber = (dto.panNumber ?? '').trim().toUpperCase();
+  }
+  if (mode === 'create' || dto.pfIncluded !== undefined) {
+    data.pfIncluded = dto.pfIncluded ?? false;
+  }
+  if (mode === 'create' || dto.pfNumber !== undefined) {
+    data.pfNumber = (dto.pfNumber ?? '').trim();
+  }
+  if (mode === 'create' || dto.uanNumber !== undefined) {
+    data.uanNumber = (dto.uanNumber ?? '').trim();
+  }
+  if (mode === 'create' || dto.pfExcessMode !== undefined) {
+    data.pfExcessMode = (dto.pfExcessMode ?? '').trim();
+  }
+  if (mode === 'create' || dto.esiIncluded !== undefined) {
+    data.esiIncluded = dto.esiIncluded ?? false;
+  }
+  if (mode === 'create' || dto.esiNumber !== undefined) {
+    data.esiNumber = (dto.esiNumber ?? '').trim();
+  }
+  if (mode === 'create' || dto.lwfIncluded !== undefined) {
+    data.lwfIncluded = dto.lwfIncluded ?? false;
+  }
+  if (mode === 'create' || dto.paymentType !== undefined) {
+    data.paymentType = (dto.paymentType ?? 'BANK_TRANSFER').trim() || 'BANK_TRANSFER';
+  }
+  return data;
+}
+
 function rupee(value: number | undefined) {
   const amount = Math.round(value ?? 0);
   if (!Number.isFinite(amount) || amount < 0) {
@@ -135,33 +178,34 @@ function rupee(value: number | undefined) {
 
 /** Match the live web CTC splitter used when the form only posts annual CTC. */
 function splitAnnualCtc(ctc: number) {
-  try {
-    const shaped = structureFromCtc(rupee(ctc));
-    return {
-      ctc: shaped.ctc,
-      monthlyGross: shaped.monthlyGross,
-      basic: shaped.basic,
-      hra: shaped.hra,
-      special: shaped.special,
-      statutoryBonus: shaped.statutoryBonus,
-      dailyAllowance: shaped.dailyAllowance,
-      gratuityMonthly: shaped.gratuityMonthly,
-      leaveEncashment: shaped.leaveEncashment,
-    };
-  } catch (error) {
-    if (error instanceof BadRequestException) throw error;
-    throw new BadRequestException(
-      error instanceof Error ? error.message : 'Enter CTC.',
-    );
+  const annual = Math.round(Math.max(0, ctc));
+  const monthly = Math.round(annual / 12);
+  const basic = Math.round(monthly * 0.5);
+  const hra = Math.round(basic * 0.5);
+  const statutoryBonus = 1400;
+  const pf = Math.round((Math.min(basic, 25_000) * 12) / 100);
+  const special = Math.round(monthly - basic - pf - statutoryBonus);
+  if (annual > 0 && special < 0) {
+    throw new BadRequestException('CTC is too low for the standard salary split.');
   }
+  return {
+    basic,
+    hra,
+    special: Math.max(0, special),
+    statutoryBonus,
+    dailyAllowance: 0,
+    gratuityMonthly: Math.round((basic / 30) * 26),
+    leaveEncashment: Math.round((basic / 20) * 10),
+  };
 }
 
 function bankData(dto: PayInput, required: boolean) {
   const bankName = (dto.bankName ?? '').trim();
+  const bankBranch = (dto.bankBranch ?? '').trim();
   const ifscCode = (dto.ifscCode ?? '').trim().toUpperCase();
   const bankAccountNumber = (dto.bankAccountNumber ?? '').replace(/\s/g, '');
-  if (!required && !bankName && !ifscCode && !bankAccountNumber) {
-    return { bankName: '', ifscCode: '', bankAccountNumber: '' };
+  if (!required && !bankName && !bankBranch && !ifscCode && !bankAccountNumber) {
+    return { bankName: '', bankBranch: '', ifscCode: '', bankAccountNumber: '' };
   }
   if (!bankName) throw new BadRequestException('Enter the bank name.');
   if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) {
@@ -170,48 +214,7 @@ function bankData(dto: PayInput, required: boolean) {
   if (!/^\d{9,18}$/.test(bankAccountNumber)) {
     throw new BadRequestException('Enter the bank account number, 9 to 18 digits.');
   }
-  return { bankName, ifscCode, bankAccountNumber };
-}
-
-function profileData(dto: {
-  gender?: string;
-  aadhaarNumber?: string | null;
-  mobileNumber?: string | null;
-  emergencyContactName?: string;
-  emergencyContactNumber?: string | null;
-  fatherName?: string;
-  spouseName?: string;
-  allowSelfFill?: boolean;
-  project?: string;
-  level?: string;
-  panNumber?: string | null;
-  includePf?: boolean;
-  pfNumber?: string;
-  uanNumber?: string | null;
-  pfExcessContribution?: number;
-  includeEsi?: boolean;
-  includeLwf?: boolean;
-}) {
-  const includePf = Boolean(dto.includePf);
-  return {
-    gender: (dto.gender ?? '').trim(),
-    aadhaarNumber: (dto.aadhaarNumber ?? '').replace(/\s/g, ''),
-    mobileNumber: (dto.mobileNumber ?? '').replace(/\s/g, ''),
-    emergencyContactName: (dto.emergencyContactName ?? '').trim(),
-    emergencyContactNumber: (dto.emergencyContactNumber ?? '').replace(/\s/g, ''),
-    fatherName: (dto.fatherName ?? '').trim(),
-    spouseName: (dto.spouseName ?? '').trim(),
-    allowSelfFill: Boolean(dto.allowSelfFill),
-    project: (dto.project ?? '').trim(),
-    level: (dto.level ?? '').trim(),
-    panNumber: (dto.panNumber ?? '').trim().toUpperCase(),
-    includePf,
-    pfNumber: includePf ? (dto.pfNumber ?? '').trim() : '',
-    uanNumber: includePf ? (dto.uanNumber ?? '').replace(/\s/g, '') : '',
-    pfExcessContribution: includePf ? Math.max(0, Math.round(Number(dto.pfExcessContribution) || 0)) : 0,
-    includeEsi: Boolean(dto.includeEsi),
-    includeLwf: Boolean(dto.includeLwf),
-  };
+  return { bankName, bankBranch, ifscCode, bankAccountNumber };
 }
 
 function payAmounts(dto: PayInput, required: boolean) {
@@ -238,9 +241,7 @@ function payAmounts(dto: PayInput, required: boolean) {
   const gratuityMonthly = rupee(dto.gratuity);
   const leaveEncashment = rupee(dto.leaveEncashment);
   if (required && basic <= 0) throw new BadRequestException('Enter basic salary.');
-  const monthlyGross = basic + hra + special + statutoryBonus + dailyAllowance;
-  const ctc = dto.ctc !== undefined ? rupee(dto.ctc) : monthlyGross * 12;
-  return { ctc, monthlyGross, basic, hra, special, statutoryBonus, dailyAllowance, gratuityMonthly, leaveEncashment };
+  return { basic, hra, special, statutoryBonus, dailyAllowance, gratuityMonthly, leaveEncashment };
 }
 
 @Injectable()
@@ -248,27 +249,48 @@ export class HrService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly attendance: AttendanceService,
+    private readonly leaveEntitlement: LeaveEntitlementService,
   ) {}
 
+  /** Credits leave from the matching policy. Never blocks employee changes; accrual retries daily. */
+  private async provisionLeave(tenantId: string, employeeId: string) {
+    try {
+      await this.leaveEntitlement.provisionEmployee(tenantId, employeeId);
+    } catch {
+      // The daily accrual run will pick this person up again.
+    }
+  }
+
   async org(tenantId: string) {
-    const [departments, locations, teams] = await Promise.all([
-      this.prisma.department.findMany({
-        where: { tenantId },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.location.findMany({
-        where: { tenantId },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.team.findMany({
-        where: { tenantId },
-        orderBy: { name: 'asc' },
-        include: {
-          department: true,
-          manager: true,
-        },
-      }),
-    ]);
+    const [departments, locations, teams, grades, levels, designations, employmentTypes] =
+      await Promise.all([
+        this.prisma.department.findMany({
+          where: { tenantId },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.location.findMany({
+          where: { tenantId },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.team.findMany({
+          where: { tenantId },
+          orderBy: { name: 'asc' },
+          include: {
+            department: true,
+            manager: true,
+          },
+        }),
+        this.prisma.jobGrade.findMany({ where: { tenantId }, orderBy: { name: 'asc' } }),
+        this.prisma.jobLevel.findMany({ where: { tenantId }, orderBy: { name: 'asc' } }),
+        this.prisma.designationMaster.findMany({
+          where: { tenantId },
+          orderBy: { name: 'asc' },
+        }),
+        this.prisma.employmentTypeMaster.findMany({
+          where: { tenantId },
+          orderBy: { name: 'asc' },
+        }),
+      ]);
     return {
       departments,
       locations,
@@ -282,6 +304,166 @@ export class HrService {
           ? `${team.manager.firstName} ${team.manager.lastName}`.trim()
           : null,
       })),
+      grades,
+      levels,
+      designations,
+      employmentTypes,
+    };
+  }
+
+  async createJobMaster(
+    tenantId: string,
+    kind: 'grade' | 'level' | 'designation' | 'employmentType',
+    name: string,
+  ) {
+    const trimmed = name.trim();
+    if (!trimmed) throw new BadRequestException('Name is required.');
+    const data = { tenantId, name: trimmed };
+    try {
+      if (kind === 'grade') return await this.prisma.jobGrade.create({ data });
+      if (kind === 'level') return await this.prisma.jobLevel.create({ data });
+      if (kind === 'designation') return await this.prisma.designationMaster.create({ data });
+      return await this.prisma.employmentTypeMaster.create({ data });
+    } catch (error) {
+      this.rethrowUnique(error, `A ${kind} with that name already exists.`);
+    }
+  }
+
+  async renameJobMaster(
+    tenantId: string,
+    kind: 'grade' | 'level' | 'designation' | 'employmentType',
+    id: string,
+    name: string,
+  ) {
+    await this.requireJobMaster(tenantId, kind, id);
+    const trimmed = name.trim();
+    if (!trimmed) throw new BadRequestException('Name is required.');
+    try {
+      if (kind === 'grade') {
+        return await this.prisma.jobGrade.update({ where: { id }, data: { name: trimmed } });
+      }
+      if (kind === 'level') {
+        return await this.prisma.jobLevel.update({ where: { id }, data: { name: trimmed } });
+      }
+      if (kind === 'designation') {
+        return await this.prisma.designationMaster.update({
+          where: { id },
+          data: { name: trimmed },
+        });
+      }
+      return await this.prisma.employmentTypeMaster.update({
+        where: { id },
+        data: { name: trimmed },
+      });
+    } catch (error) {
+      this.rethrowUnique(error, `A ${kind} with that name already exists.`);
+    }
+  }
+
+  async deleteJobMaster(
+    tenantId: string,
+    kind: 'grade' | 'level' | 'designation' | 'employmentType',
+    id: string,
+  ) {
+    await this.requireJobMaster(tenantId, kind, id);
+    const where =
+      kind === 'grade'
+        ? { gradeId: id }
+        : kind === 'level'
+          ? { levelId: id }
+          : kind === 'designation'
+            ? { designationId: id }
+            : { employmentTypeId: id };
+    const employees = await this.prisma.employee.count({ where });
+    if (employees) {
+      throw new ConflictException(
+        'Move employees off this value before removing it from organization masters.',
+      );
+    }
+    if (kind === 'grade') await this.prisma.jobGrade.delete({ where: { id } });
+    else if (kind === 'level') await this.prisma.jobLevel.delete({ where: { id } });
+    else if (kind === 'designation') await this.prisma.designationMaster.delete({ where: { id } });
+    else await this.prisma.employmentTypeMaster.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  private async requireJobMaster(
+    tenantId: string,
+    kind: 'grade' | 'level' | 'designation' | 'employmentType',
+    id: string,
+  ) {
+    const row =
+      kind === 'grade'
+        ? await this.prisma.jobGrade.findFirst({ where: { id, tenantId } })
+        : kind === 'level'
+          ? await this.prisma.jobLevel.findFirst({ where: { id, tenantId } })
+          : kind === 'designation'
+            ? await this.prisma.designationMaster.findFirst({ where: { id, tenantId } })
+            : await this.prisma.employmentTypeMaster.findFirst({ where: { id, tenantId } });
+    if (!row) throw new BadRequestException(`${kind} not found`);
+    return row;
+  }
+
+  private async resolveJobStructure(
+    tenantId: string,
+    dto: {
+      gradeId?: string | null;
+      levelId?: string | null;
+      designationId?: string | null;
+      employmentTypeId?: string | null;
+      designation?: string;
+      employmentType?: string;
+    },
+    current?: {
+      gradeId: string | null;
+      levelId: string | null;
+      designationId: string | null;
+      employmentTypeId: string | null;
+      designation: string;
+      employmentType: string;
+    },
+  ) {
+    const gradeId =
+      dto.gradeId === undefined ? (current?.gradeId ?? null) : blankToNull(dto.gradeId);
+    const levelId =
+      dto.levelId === undefined ? (current?.levelId ?? null) : blankToNull(dto.levelId);
+    const designationId =
+      dto.designationId === undefined
+        ? (current?.designationId ?? null)
+        : blankToNull(dto.designationId);
+    const employmentTypeId =
+      dto.employmentTypeId === undefined
+        ? (current?.employmentTypeId ?? null)
+        : blankToNull(dto.employmentTypeId);
+
+    if (gradeId) await this.requireJobMaster(tenantId, 'grade', gradeId);
+    if (levelId) await this.requireJobMaster(tenantId, 'level', levelId);
+    const designationRow = designationId
+      ? await this.requireJobMaster(tenantId, 'designation', designationId)
+      : null;
+    const employmentTypeRow = employmentTypeId
+      ? await this.requireJobMaster(tenantId, 'employmentType', employmentTypeId)
+      : null;
+
+    let designation =
+      dto.designation !== undefined
+        ? dto.designation.trim()
+        : (current?.designation ?? '');
+    if (designationRow) designation = designationRow.name;
+
+    let employmentType =
+      dto.employmentType !== undefined
+        ? dto.employmentType.trim()
+        : (current?.employmentType ?? '');
+    if (employmentTypeRow) employmentType = employmentTypeRow.name;
+
+    return {
+      gradeId,
+      levelId,
+      designationId,
+      employmentTypeId,
+      designation,
+      employmentType,
     };
   }
 
@@ -340,10 +522,24 @@ export class HrService {
           managerId: blankToNull(dto.managerId),
         },
       });
+      await this.enrollTeamManager(team.id, team.departmentId, team.managerId);
       return this.org(tenantId).then((org) => org.teams.find((item) => item.id === team.id));
     } catch (error) {
       this.rethrowUnique(error, 'A team with that name already exists in this department.');
     }
+  }
+
+  /** A team manager is always a member of that team (and its department). */
+  private async enrollTeamManager(
+    teamId: string,
+    departmentId: string,
+    managerId: string | null,
+  ) {
+    if (!managerId) return;
+    await this.prisma.employee.update({
+      where: { id: managerId },
+      data: { teamId, departmentId },
+    });
   }
 
   async updateTeam(tenantId: string, id: string, dto: UpdateTeamDto) {
@@ -372,6 +568,7 @@ export class HrService {
         data: { teamId: null },
       });
     }
+    await this.enrollTeamManager(id, departmentId, managerId);
     const org = await this.org(tenantId);
     return org.teams.find((item) => item.id === id);
   }
@@ -423,47 +620,14 @@ export class HrService {
       teamName: row.teamName,
       managerId: row.managerId,
       managerName: row.managerName,
+      gradeId: row.gradeId,
+      gradeName: row.gradeName,
+      levelId: row.levelId,
+      levelName: row.levelName,
+      designationId: row.designationId,
+      employmentTypeId: row.employmentTypeId,
+      employmentType: row.employmentType,
     }));
-  }
-
-  async celebrations(tenantId: string) {
-    const today = new Date();
-    const rows = await this.prisma.employee.findMany({
-      where: { tenantId, user: { status: 'ACTIVE' } },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        designation: true,
-        photo: true,
-        dateOfBirth: true,
-        joinedOn: true,
-      },
-    });
-    const birthdays = [];
-    const anniversaries = [];
-    for (const row of rows) {
-      const name = `${row.firstName} ${row.lastName}`.trim();
-      const person = { id: row.id, name, designation: row.designation, photo: row.photo };
-      if (row.dateOfBirth) {
-        const next = upcomingOccurrence(row.dateOfBirth, today);
-        if (next && next.years >= 1) {
-          birthdays.push({ ...person, date: isoDay(next.date), years: next.years });
-        }
-      }
-      if (row.joinedOn) {
-        const next = upcomingOccurrence(row.joinedOn, today);
-        if (next && next.years >= 1) {
-          anniversaries.push({ ...person, date: isoDay(next.date), years: next.years });
-        }
-      }
-    }
-    const byDate = (a: { date: string; name: string }, b: { date: string; name: string }) =>
-      a.date.localeCompare(b.date) || a.name.localeCompare(b.name);
-    return {
-      birthdays: birthdays.sort(byDate),
-      anniversaries: anniversaries.sort(byDate),
-    };
   }
 
   async getEmployee(tenantId: string, id: string) {
@@ -478,11 +642,17 @@ export class HrService {
     });
     if (existing) throw new ConflictException('An account with that email already exists.');
 
-    const departmentId = blankToNull(dto.departmentId);
+    let departmentId = blankToNull(dto.departmentId);
     const locationId = blankToNull(dto.locationId);
     const teamId = blankToNull(dto.teamId);
     const managerId = blankToNull(dto.managerId);
+    if (teamId) {
+      const team = await this.prisma.team.findFirst({ where: { id: teamId, tenantId } });
+      if (!team) throw new BadRequestException('Team not found');
+      departmentId = team.departmentId;
+    }
     await this.assertPlacement(tenantId, departmentId, locationId, teamId, managerId, null);
+    const job = await this.resolveJobStructure(tenantId, dto);
 
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const employeeCode = await this.nextEmployeeCode(tenantId);
@@ -505,8 +675,8 @@ export class HrService {
         data: roles.map((role) => ({ userId: user.id, roleId: role.id })),
       });
       const bank = bankData(dto, false);
-      const pay = payAmounts(dto, true);
-      if (!pay) throw new BadRequestException('Enter CTC.');
+      const pay = payAmounts(dto, false);
+      const profile = masterProfileData(dto, 'create');
       const employee = await tx.employee.create({
         data: {
           tenantId,
@@ -514,41 +684,44 @@ export class HrService {
           employeeCode,
           firstName: dto.firstName.trim(),
           lastName: dto.lastName.trim(),
-          designation: dto.designation.trim(),
-          dateOfBirth: calendarDate(dto.dateOfBirth),
-          joinedOn: calendarDate(dto.joinedOn),
-          ...profileData(dto),
+          ...profile,
           ...bank,
+          designation: job.designation || dto.designation.trim(),
+          employmentType: job.employmentType,
           departmentId,
           locationId,
           teamId,
           managerId,
-          leaveBalances: {
-            create: LEAVE_CATALOG.map((item) => ({
-              code: item.code,
-              type: item.type,
-            })),
+          gradeId: job.gradeId,
+          levelId: job.levelId,
+          designationId: job.designationId,
+          employmentTypeId: job.employmentTypeId,
+        } as Prisma.EmployeeUncheckedCreateInput,
+      });
+      const hasSalary = [
+        pay.basic,
+        pay.hra,
+        pay.special,
+        pay.statutoryBonus,
+        pay.dailyAllowance,
+        pay.gratuityMonthly,
+        pay.leaveEncashment,
+      ].some((value) => value > 0);
+      if (hasSalary) {
+        await tx.salaryStructure.create({
+          data: {
+            tenantId,
+            employeeId: employee.id,
+            monthlyGross: pay.basic + pay.hra + pay.special + pay.statutoryBonus + pay.dailyAllowance,
+            basic: pay.basic,
+            hra: pay.hra,
+            statutoryBonus: pay.statutoryBonus,
+            dailyAllowance: pay.dailyAllowance,
+            gratuityMonthly: pay.gratuityMonthly,
+            leaveEncashment: pay.leaveEncashment,
           },
-        },
-      });
-      await tx.salaryStructure.create({
-        data: {
-          tenantId,
-          employeeId: employee.id,
-          ctc: pay.ctc,
-          monthlyGross: pay.monthlyGross,
-          basic: pay.basic,
-          hra: pay.hra,
-          da: 0,
-          otherAllowances: 0,
-          statutoryBonus: pay.statutoryBonus,
-          dailyAllowance: 0,
-          gratuityMonthly: pay.gratuityMonthly,
-          leaveEncashment: pay.leaveEncashment,
-          // Monthly premium entered by HR. Deducted from net with PF.
-          insurance: Math.max(0, rupee(dto.insurance)),
-        },
-      });
+        });
+      }
       await tx.auditEvent.create({
         data: {
           tenantId,
@@ -563,7 +736,118 @@ export class HrService {
     });
 
     await this.attendance.ensureDefaultAssignment(tenantId, created);
+    await this.provisionLeave(tenantId, created);
     return this.getEmployee(tenantId, created);
+  }
+
+  async createEmployeesBulk(tenantId: string, actorUserId: string, employees: CreateEmployeeDto[]) {
+    if (!employees.length) throw new BadRequestException('Add at least one employee.');
+    if (employees.length > 100) {
+      throw new BadRequestException('Create at most 100 employees at a time.');
+    }
+    const created: Awaited<ReturnType<HrService['getEmployee']>>[] = [];
+    const errors: Array<{ index: number; email: string; message: string }> = [];
+    for (let index = 0; index < employees.length; index += 1) {
+      const dto = employees[index];
+      const email = dto.email?.trim().toLowerCase() || '';
+      try {
+        created.push(await this.createEmployee(tenantId, actorUserId, dto));
+      } catch (error) {
+        let message = 'Could not create this employee.';
+        if (error instanceof HttpException) {
+          const response = error.getResponse();
+          if (typeof response === 'string') message = response;
+          else if (response && typeof response === 'object' && 'message' in response) {
+            const detail = (response as { message: string | string[] }).message;
+            message = Array.isArray(detail) ? detail.join(' ') : detail;
+          } else {
+            message = error.message;
+          }
+        } else if (error instanceof Error) {
+          message = error.message;
+        }
+        errors.push({ index, email, message });
+      }
+    }
+    return {
+      created,
+      errors,
+      createdCount: created.length,
+      errorCount: errors.length,
+    };
+  }
+
+  async setEmployeePhoto(
+    tenantId: string,
+    actorUserId: string,
+    employeeId: string,
+    file: { originalname: string; buffer: Buffer; size: number },
+  ) {
+    await this.requireEmployee(tenantId, employeeId);
+    if (!file?.buffer?.length) throw new BadRequestException('Choose a photo to upload.');
+    if (file.buffer.length > PHOTO_MAX_BYTES) {
+      throw new BadRequestException('Photo must be 2 MB or smaller.');
+    }
+    const safeName = path.basename(file.originalname).replace(/[^\w.\- ()]+/g, '_');
+    const ext = safeName.includes('.') ? safeName.split('.').pop()!.toLowerCase() : '';
+    if (!ALLOWED_PHOTO_EXT.has(ext)) {
+      throw new BadRequestException('Use a PNG, JPG, or WEBP photo.');
+    }
+    const relative = path.join('photos', tenantId, `${employeeId}.${ext}`).replace(/\\/g, '/');
+    const absolute = path.join(UPLOAD_ROOT, relative);
+    await fs.mkdir(path.dirname(absolute), { recursive: true });
+    await this.removeStoredPhotoFiles(tenantId, employeeId);
+    await fs.writeFile(absolute, file.buffer);
+    const photoUrl = `/api/v1/uploads/${relative}`;
+    await this.prisma.employee.update({
+      where: { id: employeeId },
+      data: { photo: photoUrl },
+    });
+    await this.prisma.auditEvent.create({
+      data: {
+        tenantId,
+        actorUserId,
+        action: 'hr.employee.photo',
+        entityType: 'Employee',
+        entityId: employeeId,
+        metadata: { photo: photoUrl },
+      },
+    });
+    return this.getEmployee(tenantId, employeeId);
+  }
+
+  async clearEmployeePhoto(tenantId: string, actorUserId: string, employeeId: string) {
+    await this.requireEmployee(tenantId, employeeId);
+    await this.removeStoredPhotoFiles(tenantId, employeeId);
+    await this.prisma.employee.update({
+      where: { id: employeeId },
+      data: { photo: '' },
+    });
+    await this.prisma.auditEvent.create({
+      data: {
+        tenantId,
+        actorUserId,
+        action: 'hr.employee.photo.clear',
+        entityType: 'Employee',
+        entityId: employeeId,
+        metadata: {},
+      },
+    });
+    return this.getEmployee(tenantId, employeeId);
+  }
+
+  private async removeStoredPhotoFiles(tenantId: string, employeeId: string) {
+    const folder = path.join(UPLOAD_ROOT, 'photos', tenantId);
+    try {
+      const names = await fs.readdir(folder);
+      await Promise.all(
+        names
+          .filter((name) => name.startsWith(`${employeeId}.`))
+          .map((name) => fs.unlink(path.join(folder, name)).catch(() => undefined)),
+      );
+    } catch {
+      /* folder may not exist yet */
+    }
   }
 
   async updateEmployee(
@@ -573,7 +857,7 @@ export class HrService {
     dto: UpdateEmployeeDto,
   ) {
     const current = await this.requireEmployee(tenantId, id);
-    const departmentId =
+    let departmentId =
       dto.departmentId === undefined ? current.departmentId : blankToNull(dto.departmentId);
     const locationId =
       dto.locationId === undefined ? current.locationId : blankToNull(dto.locationId);
@@ -584,13 +868,23 @@ export class HrService {
     if (teamId) {
       const team = await this.prisma.team.findFirst({ where: { id: teamId, tenantId } });
       if (!team) throw new BadRequestException('Team not found');
-      if (departmentId && team.departmentId !== departmentId) {
-        if (dto.teamId === undefined) teamId = null;
-        else throw new BadRequestException('That team belongs to a different department.');
+      if (dto.teamId !== undefined) {
+        // Choosing a team places the employee in that team's department.
+        departmentId = team.departmentId;
+      } else if (departmentId && team.departmentId !== departmentId) {
+        teamId = null;
       }
     }
 
     await this.assertPlacement(tenantId, departmentId, locationId, teamId, managerId, id);
+    const job = await this.resolveJobStructure(tenantId, dto, {
+      gradeId: current.gradeId,
+      levelId: current.levelId,
+      designationId: current.designationId,
+      employmentTypeId: current.employmentTypeId,
+      designation: current.designation,
+      employmentType: current.employmentType,
+    });
 
     if (dto.roleCodes) {
       await this.replaceRoles(tenantId, actorUserId, current.userId, dto.roleCodes);
@@ -598,7 +892,10 @@ export class HrService {
 
     const passwordHash = dto.password ? await bcrypt.hash(dto.password, 10) : undefined;
     const touchesBank =
-      dto.bankName !== undefined || dto.ifscCode !== undefined || dto.bankAccountNumber !== undefined;
+      dto.bankName !== undefined ||
+      dto.bankBranch !== undefined ||
+      dto.ifscCode !== undefined ||
+      dto.bankAccountNumber !== undefined;
     const touchesPay =
       dto.ctc !== undefined ||
       dto.basic !== undefined ||
@@ -610,6 +907,14 @@ export class HrService {
       dto.leaveEncashment !== undefined;
     const bank = touchesBank ? bankData(dto, false) : null;
     const pay = touchesPay ? payAmounts(dto, false) : null;
+    const profile = masterProfileData(dto, 'update');
+    const touchesJob =
+      dto.gradeId !== undefined ||
+      dto.levelId !== undefined ||
+      dto.designationId !== undefined ||
+      dto.employmentTypeId !== undefined ||
+      dto.designation !== undefined ||
+      dto.employmentType !== undefined;
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: current.userId },
@@ -624,52 +929,61 @@ export class HrService {
           firstName: dto.firstName?.trim(),
           lastName: dto.lastName?.trim(),
           designation: dto.designation?.trim(),
-          ...(dto.dateOfBirth !== undefined
-            ? { dateOfBirth: dto.dateOfBirth ? calendarDate(dto.dateOfBirth) : null }
-            : {}),
-          ...(dto.joinedOn !== undefined
-            ? { joinedOn: dto.joinedOn ? calendarDate(dto.joinedOn) : null }
-            : {}),
-          ...(dto.gender !== undefined ? profileData(dto) : {}),
+          ...profile,
           ...(bank ?? {}),
           departmentId,
           locationId,
           teamId,
           managerId,
+          ...(touchesJob
+            ? {
+                gradeId: job.gradeId,
+                levelId: job.levelId,
+                designationId: job.designationId,
+                employmentTypeId: job.employmentTypeId,
+                designation: job.designation,
+                employmentType: job.employmentType,
+              }
+            : {}),
         },
       });
       if (pay) {
-        await tx.salaryStructure.upsert({
-          where: { employeeId: id },
-          create: {
-            tenantId,
-            employeeId: id,
-            ctc: pay.ctc,
-            monthlyGross: pay.monthlyGross,
-            basic: pay.basic,
-            hra: pay.hra,
-            da: 0,
-            otherAllowances: 0,
-            statutoryBonus: pay.statutoryBonus,
-            dailyAllowance: 0,
-            gratuityMonthly: pay.gratuityMonthly,
-            leaveEncashment: pay.leaveEncashment,
-            insurance: Math.max(0, rupee(dto.insurance)),
-          },
-          update: {
-            ctc: pay.ctc,
-            monthlyGross: pay.monthlyGross,
-            basic: pay.basic,
-            hra: pay.hra,
-            da: 0,
-            otherAllowances: 0,
-            statutoryBonus: pay.statutoryBonus,
-            dailyAllowance: 0,
-            gratuityMonthly: pay.gratuityMonthly,
-            leaveEncashment: pay.leaveEncashment,
-            insurance: Math.max(0, rupee(dto.insurance)),
-          },
-        });
+        const existing = await tx.salaryStructure.findUnique({ where: { employeeId: id } });
+        const anyPay =
+          pay.basic + pay.hra + pay.special + pay.statutoryBonus + pay.dailyAllowance + pay.gratuityMonthly + pay.leaveEncashment > 0;
+        if (anyPay || existing) {
+          const monthlyGross =
+            pay.basic +
+            pay.hra +
+            pay.special +
+            pay.statutoryBonus +
+            pay.dailyAllowance +
+            (existing?.da ?? 0) +
+            (existing?.otherAllowances ?? 0);
+          await tx.salaryStructure.upsert({
+            where: { employeeId: id },
+            create: {
+              tenantId,
+              employeeId: id,
+              monthlyGross,
+              basic: pay.basic,
+              hra: pay.hra,
+              statutoryBonus: pay.statutoryBonus,
+              dailyAllowance: pay.dailyAllowance,
+              gratuityMonthly: pay.gratuityMonthly,
+              leaveEncashment: pay.leaveEncashment,
+            },
+            update: {
+              monthlyGross,
+              basic: pay.basic,
+              hra: pay.hra,
+              statutoryBonus: pay.statutoryBonus,
+              dailyAllowance: pay.dailyAllowance,
+              gratuityMonthly: pay.gratuityMonthly,
+              leaveEncashment: pay.leaveEncashment,
+            },
+          });
+        }
       }
       await tx.auditEvent.create({
         data: {
@@ -686,29 +1000,14 @@ export class HrService {
       });
     });
 
-    return this.getEmployee(tenantId, id);
-  }
+    const changesLeavePolicy =
+      touchesJob ||
+      dto.departmentId !== undefined ||
+      dto.locationId !== undefined ||
+      dto.teamId !== undefined ||
+      dto.dateOfJoining !== undefined;
+    if (changesLeavePolicy) await this.provisionLeave(tenantId, id);
 
-  async updateLeaveBalances(tenantId: string, id: string, dto: UpdateLeaveBalancesDto) {
-    const employee = await this.requireEmployee(tenantId, id);
-    const known = new Map(employee.leaveBalances.map((row) => [row.code, row]));
-    for (const item of dto.balances) {
-      if (!known.has(item.code)) {
-        throw new BadRequestException(`Unknown leave code: ${item.code}`);
-      }
-    }
-    await this.prisma.$transaction(
-      dto.balances.map((item) =>
-        this.prisma.leaveBalance.update({
-          where: { employeeId_code: { employeeId: id, code: item.code } },
-          data: {
-            entitled: item.entitled,
-            used: item.used,
-            pending: item.pending,
-          },
-        }),
-      ),
-    );
     return this.getEmployee(tenantId, id);
   }
 
@@ -719,34 +1018,6 @@ export class HrService {
     });
     if (!row) throw new NotFoundException('No employee record');
     return this.serialize(row, true);
-  }
-
-  async adjustMyLeave(userId: string, dto: AdjustLeaveDto) {
-    const employee = await this.prisma.employee.findUnique({
-      where: { userId },
-      include: { leaveBalances: true },
-    });
-    if (!employee) throw new NotFoundException('No employee record');
-    const balance = employee.leaveBalances.find((item) => item.code === dto.code);
-    if (!balance) throw new BadRequestException('Unknown leave type.');
-    const delta = dto.direction === 'apply' ? dto.days : -dto.days;
-    const nextPending = balance.pending + delta;
-    if (nextPending < 0) {
-      throw new BadRequestException('Pending leave cannot go below zero.');
-    }
-    if (dto.direction === 'apply' && dto.code !== 'LOP') {
-      const left = available(balance.entitled, balance.used, balance.pending);
-      if (dto.days > left) {
-        throw new BadRequestException(
-          `Only ${left} day(s) available for ${balance.type}.`,
-        );
-      }
-    }
-    await this.prisma.leaveBalance.update({
-      where: { id: balance.id },
-      data: { pending: nextPending },
-    });
-    return this.me(userId);
   }
 
   async addDocument(
@@ -839,95 +1110,6 @@ export class HrService {
     return this.openDocument(employee.tenantId, employee.id, documentId);
   }
 
-  async addInsurance(tenantId: string, employeeId: string, dto: InsuranceDto) {
-    await this.employeeInTenant(tenantId, employeeId);
-    await this.prisma.employeeInsurance.create({
-      data: { tenantId, employeeId, ...this.insuranceData(dto) },
-    });
-    return this.insuranceList(tenantId, employeeId);
-  }
-
-  async updateInsurance(tenantId: string, employeeId: string, policyId: string, dto: InsuranceDto) {
-    await this.insuranceInTenant(tenantId, employeeId, policyId);
-    await this.prisma.employeeInsurance.update({
-      where: { id: policyId },
-      data: this.insuranceData(dto),
-    });
-    return this.insuranceList(tenantId, employeeId);
-  }
-
-  async deleteInsurance(tenantId: string, employeeId: string, policyId: string) {
-    await this.insuranceInTenant(tenantId, employeeId, policyId);
-    await this.prisma.employeeInsurance.delete({ where: { id: policyId } });
-    return this.insuranceList(tenantId, employeeId);
-  }
-
-  private async employeeInTenant(tenantId: string, employeeId: string) {
-    const employee = await this.prisma.employee.findFirst({
-      where: { id: employeeId, tenantId },
-      select: { id: true },
-    });
-    if (!employee) throw new NotFoundException('Employee not found.');
-    return employee;
-  }
-
-  private async insuranceInTenant(tenantId: string, employeeId: string, policyId: string) {
-    const policy = await this.prisma.employeeInsurance.findFirst({
-      where: { id: policyId, employeeId, tenantId },
-      select: { id: true },
-    });
-    if (!policy) throw new NotFoundException('Insurance policy not found.');
-    return policy;
-  }
-
-  private insuranceData(dto: InsuranceDto) {
-    const issueDate = calendarDate(dto.issueDate);
-    const expiryDate = calendarDate(dto.expiryDate);
-    if (expiryDate < issueDate) throw new BadRequestException('Expiry date is before the issue date.');
-    return {
-      insuranceType: dto.insuranceType,
-      name: dto.name.trim(),
-      relationship: dto.relationship,
-      provider: dto.provider.trim(),
-      policyNo: dto.policyNo.trim(),
-      sumAssured: dto.sumAssured,
-      issueDate,
-      expiryDate,
-    };
-  }
-
-  private async insuranceList(tenantId: string, employeeId: string) {
-    const rows = await this.prisma.employeeInsurance.findMany({
-      where: { tenantId, employeeId },
-      orderBy: { expiryDate: 'desc' },
-    });
-    return rows.map((row) => this.serializeInsurance(row));
-  }
-
-  private serializeInsurance(row: {
-    id: string;
-    insuranceType: string;
-    name: string;
-    relationship: string;
-    provider: string;
-    policyNo: string;
-    sumAssured: number;
-    issueDate: Date;
-    expiryDate: Date;
-  }) {
-    return {
-      id: row.id,
-      insuranceType: row.insuranceType,
-      name: row.name,
-      relationship: row.relationship,
-      provider: row.provider,
-      policyNo: row.policyNo,
-      sumAssured: row.sumAssured,
-      issueDate: dateOnly(row.issueDate),
-      expiryDate: dateOnly(row.expiryDate),
-    };
-  }
-
   private serialize(row: EmployeeRow, withDetails: boolean) {
     const managerName = row.manager
       ? `${row.manager.firstName} ${row.manager.lastName}`.trim()
@@ -951,54 +1133,55 @@ export class HrService {
       teamName: row.team?.name ?? null,
       managerId: row.managerId,
       managerName,
-      dateOfBirth: dateOnly(row.dateOfBirth),
-      joinedOn: dateOnly(row.joinedOn),
+      gradeId: row.gradeId,
+      gradeName: row.grade?.name ?? null,
+      levelId: row.levelId,
+      levelName: row.level?.name ?? null,
+      designationId: row.designationId,
+      designationName: row.designationMaster?.name ?? row.designation ?? null,
+      employmentTypeId: row.employmentTypeId,
+      employmentTypeName: row.employmentTypeMaster?.name ?? row.employmentType ?? null,
+      createdAt: row.createdAt.toISOString(),
+      dateOfBirth: row.dateOfBirth?.toISOString().slice(0, 10) ?? null,
       gender: row.gender,
-      aadhaarNumber: row.aadhaarNumber,
-      mobileNumber: row.mobileNumber,
+      phone: row.phone,
+      dateOfJoining: row.dateOfJoining?.toISOString().slice(0, 10) ?? null,
+      probationDays: row.probationDays,
       emergencyContactName: row.emergencyContactName,
-      emergencyContactNumber: row.emergencyContactNumber,
+      emergencyContactPhone: row.emergencyContactPhone,
       fatherName: row.fatherName,
       spouseName: row.spouseName,
-      allowSelfFill: row.allowSelfFill,
-      project: row.project,
-      level: row.level,
+      aadhaarNumber: row.aadhaarNumber,
+      employmentType: row.employmentType,
       panNumber: row.panNumber,
-      includePf: row.includePf,
+      pfIncluded: row.pfIncluded,
       pfNumber: row.pfNumber,
       uanNumber: row.uanNumber,
-      pfExcessContribution: row.pfExcessContribution,
-      includeEsi: row.includeEsi,
-      includeLwf: row.includeLwf,
+      pfExcessMode: row.pfExcessMode,
+      esiIncluded: row.esiIncluded,
+      esiNumber: row.esiNumber,
+      lwfIncluded: row.lwfIncluded,
+      paymentType: row.paymentType,
       bankName: row.bankName,
+      bankBranch: row.bankBranch,
       ifscCode: row.ifscCode,
       bankAccountNumber: row.bankAccountNumber,
-      insurances: row.insurances.map((item) => this.serializeInsurance(item)),
       salary: row.salaryStructure
         ? {
-            ctc: row.salaryStructure.ctc,
-            pf: Math.round((Math.min(row.salaryStructure.basic, 25_000) * 12) / 100),
             basic: row.salaryStructure.basic,
             hra: row.salaryStructure.hra,
-            special: row.salaryStructure.ctc > 0
-              ? specialAllowanceFromCtc(
-                  row.salaryStructure.ctc,
-                  row.salaryStructure.basic,
-                  row.salaryStructure.hra,
-                  row.salaryStructure.statutoryBonus,
-                )
-              : row.salaryStructure.monthlyGross -
-                row.salaryStructure.basic -
-                row.salaryStructure.hra -
-                row.salaryStructure.da -
-                row.salaryStructure.otherAllowances -
-                row.salaryStructure.statutoryBonus -
-                row.salaryStructure.dailyAllowance,
+            special:
+              row.salaryStructure.monthlyGross -
+              row.salaryStructure.basic -
+              row.salaryStructure.hra -
+              row.salaryStructure.da -
+              row.salaryStructure.otherAllowances -
+              row.salaryStructure.statutoryBonus -
+              row.salaryStructure.dailyAllowance,
             statutoryBonus: row.salaryStructure.statutoryBonus,
             dailyAllowance: row.salaryStructure.dailyAllowance,
             gratuity: row.salaryStructure.gratuityMonthly,
             leaveEncashment: row.salaryStructure.leaveEncashment,
-            insurance: row.salaryStructure.insurance,
           }
         : null,
     };
@@ -1008,7 +1191,7 @@ export class HrService {
       leaveBalances: row.leaveBalances.map((item) => ({
         id: item.id,
         code: item.code,
-        type: leaveTypeName(item.code, item.type),
+        type: item.type,
         entitled: item.entitled,
         used: item.used,
         pending: item.pending,

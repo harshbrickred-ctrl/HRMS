@@ -3,6 +3,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { HrModule } from '../hr/hr.module';
 import { RbacModule } from '../rbac/rbac.module';
+import { AdminAlumniProgramsController } from '../admin/alumni/admin-alumni-programs.controller';
+import { AdminAlumniRecordsController } from '../admin/alumni/admin-alumni-records.controller';
 import { AlumniAdminController } from './alumni-admin.controller';
 import { AlumniAuthController } from './alumni-auth.controller';
 import { AlumniAuthGuard } from './alumni-auth.guard';
@@ -48,6 +50,8 @@ import { AlumniSupport } from './alumni-support.service';
     AlumniPortalController,
     AlumniAdminController,
     AlumniProgramsController,
+    AdminAlumniRecordsController,
+    AdminAlumniProgramsController,
   ],
   providers: [
     AlumniSupport,

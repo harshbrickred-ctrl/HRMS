@@ -1,4 +1,5 @@
 import { setDefaultResultOrder } from 'node:dns';
+import path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { ExpressAdapter } from '@nestjs/platform-express';
@@ -35,6 +36,7 @@ async function bootstrapServer(): Promise<Express> {
   expressApp.use('/api/v1/iclock', express.text({ type: () => true, limit: '5mb' }));
   expressApp.use(express.json({ limit: '7mb' }));
   expressApp.use('/api/v1/salary/payout/direct/webhook', express.raw({ type: () => true, limit: '1mb' }));
+  expressApp.use('/api/v1/uploads', express.static(path.join(process.cwd(), 'uploads')));
   const app = await NestFactory.create(
     AppModule,
     new ExpressAdapter(expressApp),

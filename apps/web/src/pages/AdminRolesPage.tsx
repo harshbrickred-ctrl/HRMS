@@ -17,6 +17,7 @@ import {
   rolesSeniorToActor,
 } from '../workspace/roleCatalog';
 import { showToast } from '../ui/toast';
+import { AdminPage, CommandPanel } from '../workspace/admin';
 import './AdminRolesPage.css';
 
 export function AdminRolesPage() {
@@ -108,12 +109,10 @@ export function AdminRolesPage() {
   const granted = useMemo(() => permissionsForRoles(draftRoles), [draftRoles]);
 
   return (
-    <div className="ess-section-stack">
-      <p className="ess-lead">
-        Assign roles from the HRMS catalogue (17 roles across Management, HR, Finance, IT, Admin,
-        Legal, Audit, Line, and All). Permissions follow the selected roles.
-      </p>
-
+    <AdminPage
+      title="Users & Roles"
+      subtitle="Assign catalogue roles. Permissions follow the selection."
+    >
       {loading ? <p className="ess-muted">Loading…</p> : null}
       {error ? (
         <div className="ess-alert" role="alert">
@@ -121,33 +120,40 @@ export function AdminRolesPage() {
         </div>
       ) : null}
       {!loading ? (
-        <div className="ess-att-split">
-          <section className="ess-panel">
-            <h2>Users</h2>
-            <ul className="admin-roles-users">
+        <div className="admin-split">
+          <CommandPanel title="Users" meta={`${users.length} accounts`}>
+            <ul className="admin-list-pick">
               {users.map((u) => (
                 <li key={u.id}>
                   <button
                     type="button"
-                    className={
-                      u.id === selectedId
-                        ? 'admin-roles-user is-active'
-                        : 'admin-roles-user'
-                    }
+                    className={u.id === selectedId ? 'is-selected' : undefined}
                     onClick={() => selectUser(u)}
                   >
-                    <span className="admin-roles-user-email">{u.email}</span>
-                    <span className="admin-roles-user-roles">
-                      {u.roles.map((code) => roleLabel(code)).join(', ') || '—'}
-                    </span>
+                    <strong>{u.email}</strong>
+                    <span>{u.roles.map((code) => roleLabel(code)).join(', ') || '—'}</span>
                   </button>
                 </li>
               ))}
             </ul>
-          </section>
+          </CommandPanel>
 
-          <section className="ess-panel">
-            <h2>{selected ? selected.email : 'Select a user'}</h2>
+          <CommandPanel
+            title={selected ? selected.email : 'Select a user'}
+            meta={selected ? 'Toggle roles at or below your level' : undefined}
+            actions={
+              selected ? (
+                <button
+                  type="button"
+                  className="ess-btn ess-btn-primary"
+                  onClick={() => void onSave()}
+                  disabled={saving || draftRoles.length === 0}
+                >
+                  {saving ? 'Saving…' : 'Save roles'}
+                </button>
+              ) : null
+            }
+          >
             {selected ? (
               <>
                 <div className="admin-roles-checks">
@@ -195,7 +201,9 @@ export function AdminRolesPage() {
                     <span>{granted.size} from the selected roles</span>
                   </div>
                   {granted.size === 0 ? (
-                    <p className="admin-roles-muted">Select a role, such as Employee, to see its permissions.</p>
+                    <p className="admin-roles-muted">
+                      Select a role, such as Employee, to see its permissions.
+                    </p>
                   ) : (
                     PERMISSION_GROUPS.map((group) => {
                       const active = group.codes.filter((code) => granted.has(code));
@@ -213,21 +221,13 @@ export function AdminRolesPage() {
                     })
                   )}
                 </div>
-                <button
-                  type="button"
-                  className="ess-btn ess-btn-primary"
-                  onClick={() => void onSave()}
-                  disabled={saving || draftRoles.length === 0}
-                >
-                  {saving ? 'Saving…' : 'Save roles'}
-                </button>
               </>
             ) : (
               <p className="admin-roles-muted">Choose a user to edit roles.</p>
             )}
-          </section>
+          </CommandPanel>
         </div>
       ) : null}
-    </div>
+    </AdminPage>
   );
 }

@@ -1,24 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
-import { EmployeePhoto } from '../ess/components/EmployeePhoto';
+import { Link } from 'react-router-dom';
 import {
   createDepartment,
+  createJobMaster,
   createLocation,
   createTeam,
   deleteDepartment,
+  deleteJobMaster,
   deleteLocation,
-  deleteTeam,
   fetchHrEmployees,
   fetchHrOrg,
   renameDepartment,
+  renameJobMaster,
   renameLocation,
-  updateHrEmployee,
-  updateTeam,
   type HrEmployee,
   type HrNamed,
+  type HrOrg,
   type HrTeam,
 } from './hrApi';
 import { showToast } from '../ui/toast';
 import './hr-org.css';
+
+type OrgSection = 'departments' | 'locations' | 'job';
+type JobKind = 'grades' | 'levels' | 'designations' | 'employment-types';
+
+function fullName(person: { firstName: string; lastName: string }) {
+  return `${person.firstName} ${person.lastName}`.trim();
+}
 
 function messageOf(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong';
@@ -28,26 +36,34 @@ function peopleLabel(count: number) {
   return count === 1 ? '1 person' : `${count} people`;
 }
 
-function fullName(person: { firstName: string; lastName: string }) {
-  return `${person.firstName} ${person.lastName}`.trim();
-}
-
 export function HrOrganizationPage() {
-  const [departments, setDepartments] = useState<HrNamed[]>([]);
-  const [locations, setLocations] = useState<HrNamed[]>([]);
-  const [teams, setTeams] = useState<HrTeam[]>([]);
+  const [org, setOrg] = useState<HrOrg | null>(null);
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
   const [ready, setReady] = useState(false);
+  const [section, setSection] = useState<OrgSection>('departments');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const departments = org?.departments ?? [];
+  const locations = org?.locations ?? [];
+  const teams = org?.teams ?? [];
+
   async function reload() {
-    const [org, people] = await Promise.all([fetchHrOrg(), fetchHrEmployees()]);
-    const nextDepartments = [...org.departments].sort((a, b) => a.name.localeCompare(b.name));
-    setDepartments(nextDepartments);
-    setLocations([...org.locations].sort((a, b) => a.name.localeCompare(b.name)));
-    setTeams([...org.teams].sort((a, b) => a.name.localeCompare(b.name)));
+    const [nextOrg, people] = await Promise.all([fetchHrOrg(), fetchHrEmployees()]);
+    const nextDepartments = [...nextOrg.departments].sort((a, b) => a.name.localeCompare(b.name));
+    setOrg({
+      ...nextOrg,
+      departments: nextDepartments,
+      locations: [...nextOrg.locations].sort((a, b) => a.name.localeCompare(b.name)),
+      teams: [...nextOrg.teams].sort((a, b) => a.name.localeCompare(b.name)),
+      grades: [...(nextOrg.grades ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+      levels: [...(nextOrg.levels ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+      designations: [...(nextOrg.designations ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+      employmentTypes: [...(nextOrg.employmentTypes ?? [])].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+    });
     setEmployees(people);
     setSelectedId((current) =>
       current && nextDepartments.some((department) => department.id === current)
@@ -90,6 +106,10 @@ export function HrOrganizationPage() {
       department: tally((person) => person.departmentId),
       location: tally((person) => person.locationId),
       team: tally((person) => person.teamId),
+      grade: tally((person) => person.gradeId),
+      level: tally((person) => person.levelId),
+      designation: tally((person) => person.designationId),
+      employmentType: tally((person) => person.employmentTypeId),
     };
   }, [employees]);
 
@@ -116,90 +136,144 @@ export function HrOrganizationPage() {
           <dt>Teams</dt>
           <dd>{teams.length}</dd>
         </div>
+        <div>
+          <dt>Job titles</dt>
+          <dd>{(org?.designations ?? []).length}</dd>
+        </div>
       </dl>
       {error ? (
         <p className="hr-org-alert" role="alert">
           {error}
         </p>
       ) : null}
-      <div className="hr-org-workspace">
-        <DepartmentRail
-          departments={departments}
-          counts={counts.department}
-          selectedId={selectedId}
-          busy={busy}
-          onSelect={setSelectedId}
-          onCreate={async (name) => {
-            let createdId = '';
-            const ok = await run(async () => {
-              const created = await createDepartment(name);
-              createdId = created.id;
+      <div className="hr-org-tabs" role="tablist" aria-label="Organization sections">
+        {(
+          [
+            ['departments', 'Departments'],
+            ['locations', 'Locations'],
+            ['job', 'Job structure'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            className={`hr-org-tab${section === id ? ' is-selected' : ''}`}
+            aria-selected={section === id}
+            onClick={() => setSection(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {section === 'departments' ? (
+        <div className="hr-org-workspace">
+          <DepartmentRail
+            departments={departments}
+            counts={counts.department}
+            selectedId={selectedId}
+            busy={busy}
+            onSelect={setSelectedId}
+            onCreate={async (name) => {
+              let createdId = '';
+              const ok = await run(async () => {
+                const created = await createDepartment(name);
+                createdId = created.id;
+                await reload();
+              });
+              if (ok) setSelectedId(createdId);
+              return ok;
+            }}
+          />
+          <DepartmentDetail
+            department={selected}
+            teams={departmentTeams}
+            people={departmentPeople}
+            employees={employees}
+            teamCounts={counts.team}
+            busy={busy}
+            run={run}
+            onRename={async (name) => {
+              if (!selected) return;
+              await renameDepartment(selected.id, name);
               await reload();
-            });
-            if (ok) setSelectedId(createdId);
-            return ok;
-          }}
-        />
-        <DepartmentDetail
-          department={selected}
-          teams={departmentTeams}
-          assignTeams={teams}
-          people={departmentPeople}
-          employees={employees}
-          teamCounts={counts.team}
+            }}
+            onDelete={async () => {
+              if (!selected) return;
+              await deleteDepartment(selected.id);
+              await reload();
+            }}
+            onCreateTeam={async (input) => {
+              if (!selected) return;
+              await createTeam({ ...input, departmentId: selected.id });
+              await reload();
+            }}
+          />
+        </div>
+      ) : null}
+
+      {section === 'locations' ? (
+        <LocationBoard
+          locations={locations}
+          counts={counts.location}
           busy={busy}
           run={run}
-          onRename={async (name) => {
-            if (!selected) return;
-            await renameDepartment(selected.id, name);
+          onCreate={async (name) => {
+            await createLocation(name);
             await reload();
           }}
-          onDelete={async () => {
-            if (!selected) return;
-            await deleteDepartment(selected.id);
+          onRename={async (id, name) => {
+            await renameLocation(id, name);
             await reload();
           }}
-          onCreateTeam={async (input) => {
-            if (!selected) return;
-            await createTeam({ ...input, departmentId: selected.id });
-            await reload();
-          }}
-          onSaveTeam={async (id, input) => {
-            await updateTeam(id, input);
-            await reload();
-          }}
-          onDeleteTeam={async (id) => {
-            await deleteTeam(id);
-            await reload();
-          }}
-          onAssignTeam={async (person, teamId) => {
-            const team = teams.find((item) => item.id === teamId);
-            await updateHrEmployee(person.id, {
-              teamId: teamId || null,
-              departmentId: team?.departmentId ?? person.departmentId,
-            });
+          onDelete={async (id) => {
+            await deleteLocation(id);
             await reload();
           }}
         />
-      </div>
-      <LocationBoard
-        locations={locations}
-        counts={counts.location}
-        busy={busy}
-        run={run}
-        onCreate={async (name) => {
-          await createLocation(name);
-          await reload();
-        }}
-        onRename={async (id, name) => {
-          await renameLocation(id, name);
-          await reload();
-        }}
-        onDelete={async (id) => {
-          await deleteLocation(id);
-          await reload();
-        }}
-      />
+      ) : null}
+
+      {section === 'job' ? (
+        <div className="hr-org-job-grid">
+          <MasterBoard
+            title="Grades"
+            kind="grades"
+            items={org?.grades ?? []}
+            counts={counts.grade}
+            busy={busy}
+            run={run}
+            onReload={reload}
+          />
+          <MasterBoard
+            title="Levels"
+            kind="levels"
+            items={org?.levels ?? []}
+            counts={counts.level}
+            busy={busy}
+            run={run}
+            onReload={reload}
+          />
+          <MasterBoard
+            title="Designations"
+            kind="designations"
+            items={org?.designations ?? []}
+            counts={counts.designation}
+            busy={busy}
+            run={run}
+            onReload={reload}
+          />
+          <MasterBoard
+            title="Employment types"
+            kind="employment-types"
+            items={org?.employmentTypes ?? []}
+            counts={counts.employmentType}
+            busy={busy}
+            run={run}
+            onReload={reload}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -284,7 +358,6 @@ function DepartmentRail({
 function DepartmentDetail({
   department,
   teams,
-  assignTeams,
   people,
   employees,
   teamCounts,
@@ -293,13 +366,9 @@ function DepartmentDetail({
   onRename,
   onDelete,
   onCreateTeam,
-  onSaveTeam,
-  onDeleteTeam,
-  onAssignTeam,
 }: {
   department: HrNamed | null;
   teams: HrTeam[];
-  assignTeams: HrTeam[];
   people: HrEmployee[];
   employees: HrEmployee[];
   teamCounts: Map<string, number>;
@@ -308,25 +377,19 @@ function DepartmentDetail({
   onRename: (name: string) => Promise<void>;
   onDelete: () => Promise<void>;
   onCreateTeam: (input: { name: string; managerId?: string }) => Promise<void>;
-  onSaveTeam: (
-    id: string,
-    input: { name: string; departmentId: string; managerId: string | null },
-  ) => Promise<void>;
-  onDeleteTeam: (id: string) => Promise<void>;
-  onAssignTeam: (person: HrEmployee, teamId: string) => Promise<void>;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState('');
   const [addingTeam, setAddingTeam] = useState(false);
   const [teamName, setTeamName] = useState('');
   const [managerId, setManagerId] = useState('');
-  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
-  const [draft, setDraft] = useState({ name: '', managerId: '' });
+  const managerChoices = employees.filter((person) =>
+    (person.roles ?? []).some((role) => role === 'MGR' || role === 'MANAGER'),
+  );
 
   useEffect(() => {
     setRenaming(false);
     setAddingTeam(false);
-    setEditingTeamId(null);
   }, [department?.id]);
 
   if (!department) {
@@ -336,9 +399,6 @@ function DepartmentDetail({
       </section>
     );
   }
-
-  const placed = new Set(teams.map((team) => team.id));
-  const loose = people.filter((person) => !person.teamId || !placed.has(person.teamId));
 
   return (
     <section className="hr-org-detail" role="tabpanel" aria-label={department.name}>
@@ -373,7 +433,8 @@ function DepartmentDetail({
             <>
               <h2>{department.name}</h2>
               <p className="hr-org-detail-copy">
-                {peopleLabel(people.length)} · {teams.length === 1 ? '1 team' : `${teams.length} teams`}
+                {peopleLabel(people.length)} ·{' '}
+                {teams.length === 1 ? '1 team' : `${teams.length} teams`}
               </p>
             </>
           )}
@@ -414,10 +475,23 @@ function DepartmentDetail({
       <div className="hr-org-teams">
         <div className="hr-org-rail-head">
           <h3>Teams</h3>
-          <button type="button" className="ess-btn" onClick={() => setAddingTeam((open) => !open)}>
-            {addingTeam ? 'Close' : 'Add team'}
-          </button>
+          <div className="hr-org-actions">
+            <button
+              type="button"
+              className="ess-btn ess-btn-primary"
+              onClick={() => setAddingTeam((open) => !open)}
+            >
+              {addingTeam ? 'Close' : 'Create team'}
+            </button>
+            <Link className="ess-btn" to="/hr/directory">
+              Manage in Team Directory
+            </Link>
+          </div>
         </div>
+        <p className="hr-org-quiet">
+          Create teams here under {department.name}. Members and team details are managed in Team
+          Directory.
+        </p>
         {addingTeam ? (
           <form
             className="hr-org-team-form"
@@ -449,83 +523,138 @@ function DepartmentDetail({
               disabled={busy}
             >
               <option value="">No manager</option>
-              {employees.map((person) => (
+              {managerChoices.map((person) => (
                 <option key={person.id} value={person.id}>
                   {fullName(person)}
                 </option>
               ))}
             </select>
             <button type="submit" className="ess-btn ess-btn-primary" disabled={busy}>
-              Save
+              Save team
             </button>
           </form>
         ) : null}
-        {teams.length === 0 ? <p className="hr-org-empty">No teams in this department yet.</p> : null}
-        {teams.map((team) => {
-          const members = people.filter((person) => person.teamId === team.id);
-          const editing = editingTeamId === team.id;
+        {teams.length === 0 ? (
+          <p className="hr-org-empty">No teams in this department yet.</p>
+        ) : (
+          <ul className="hr-org-team-readonly">
+            {teams.map((team) => (
+              <li key={team.id}>
+                <strong>{team.name}</strong>
+                <span>
+                  {team.managerName ?? 'No manager'} · {peopleLabel(teamCounts.get(team.id) ?? 0)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function MasterBoard({
+  title,
+  kind,
+  items,
+  counts,
+  busy,
+  run,
+  onReload,
+}: {
+  title: string;
+  kind: JobKind;
+  items: HrNamed[];
+  counts: Map<string, number>;
+  busy: boolean;
+  run: (action: () => Promise<void>) => Promise<boolean>;
+  onReload: () => Promise<void>;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+
+  return (
+    <section className="hr-org-places hr-org-master">
+      <div className="hr-org-places-head">
+        <h2>{title}</h2>
+        <button type="button" className="ess-btn" onClick={() => setAdding((open) => !open)}>
+          {adding ? 'Close' : 'Add'}
+        </button>
+      </div>
+      {adding ? (
+        <form
+          className="hr-org-inline"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              await createJobMaster(kind, name.trim());
+              await onReload();
+              setName('');
+              setAdding(false);
+            });
+          }}
+        >
+          <input
+            aria-label={`New ${title.slice(0, -1).toLowerCase()} name`}
+            value={name}
+            placeholder="Name"
+            onChange={(event) => setName(event.target.value)}
+            required
+            disabled={busy}
+          />
+          <button type="submit" className="ess-btn ess-btn-primary" disabled={busy}>
+            Save
+          </button>
+        </form>
+      ) : null}
+      {items.length === 0 ? <p className="hr-org-empty">Nothing here yet.</p> : null}
+      <ul className="hr-org-master-list">
+        {items.map((item) => {
+          const editing = editingId === item.id;
           return (
-            <article key={team.id} className="hr-org-team">
+            <li key={item.id} className="hr-org-place">
               {editing ? (
                 <form
-                  className="hr-org-team-form"
+                  className="hr-org-inline"
                   onSubmit={(event) => {
                     event.preventDefault();
                     void run(async () => {
-                      await onSaveTeam(team.id, {
-                        name: draft.name.trim(),
-                        departmentId: department.id,
-                        managerId: draft.managerId || null,
-                      });
-                      setEditingTeamId(null);
+                      await renameJobMaster(kind, item.id, draft.trim());
+                      await onReload();
+                      setEditingId(null);
                     });
                   }}
                 >
                   <input
-                    aria-label="Team name"
-                    value={draft.name}
-                    onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    aria-label="Name"
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
                     required
                     disabled={busy}
                   />
-                  <select
-                    aria-label="Team manager"
-                    value={draft.managerId}
-                    onChange={(event) => setDraft({ ...draft, managerId: event.target.value })}
-                    disabled={busy}
-                  >
-                    <option value="">No manager</option>
-                    {employees.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {fullName(person)}
-                      </option>
-                    ))}
-                  </select>
                   <button type="submit" className="ess-btn ess-btn-primary" disabled={busy}>
                     Save
                   </button>
-                  <button type="button" className="ess-btn" onClick={() => setEditingTeamId(null)}>
+                  <button type="button" className="ess-btn" onClick={() => setEditingId(null)}>
                     Cancel
                   </button>
                 </form>
               ) : (
-                <div className="hr-org-team-head">
-                  <div>
-                    <strong>{team.name}</strong>
-                    <span className="hr-org-quiet">
-                      {team.managerName ?? 'No manager'} · {peopleLabel(teamCounts.get(team.id) ?? 0)}
-                    </span>
-                  </div>
+                <>
+                  <h3>{item.name}</h3>
+                  <p className="hr-org-quiet">{peopleLabel(counts.get(item.id) ?? 0)}</p>
                   <div className="hr-org-actions">
                     <button
                       type="button"
                       className="ess-btn"
                       onClick={() => {
-                        setEditingTeamId(team.id);
-                        setDraft({ name: team.name, managerId: team.managerId ?? '' });
+                        setEditingId(item.id);
+                        setDraft(item.name);
                       }}
                     >
-                      Edit
+                      Rename
                     </button>
                     <button
                       type="button"
@@ -534,98 +663,27 @@ function DepartmentDetail({
                       onClick={() => {
                         if (
                           !window.confirm(
-                            `Remove ${team.name}? This stays blocked while people are still on the team.`,
+                            `Remove ${item.name}? This stays blocked while people still use it.`,
                           )
                         ) {
                           return;
                         }
-                        void run(() => onDeleteTeam(team.id));
+                        void run(async () => {
+                          await deleteJobMaster(kind, item.id);
+                          await onReload();
+                        });
                       }}
                     >
                       Remove
                     </button>
                   </div>
-                </div>
+                </>
               )}
-              <People
-                people={members}
-                teams={assignTeams}
-                busy={busy}
-                empty="No one is on this team yet."
-                onAssign={(person, teamId) => run(() => onAssignTeam(person, teamId))}
-              />
-            </article>
+            </li>
           );
         })}
-        {loose.length > 0 ? (
-          <article className="hr-org-team">
-            <div className="hr-org-team-head">
-              <div>
-                <strong>Not on a team</strong>
-                <span className="hr-org-quiet">
-                  {peopleLabel(loose.length)} in {department.name}
-                </span>
-              </div>
-            </div>
-            <People
-              people={loose}
-              teams={assignTeams}
-              busy={busy}
-              empty=""
-              onAssign={(person, teamId) => run(() => onAssignTeam(person, teamId))}
-            />
-          </article>
-        ) : null}
-      </div>
+      </ul>
     </section>
-  );
-}
-
-function People({
-  people,
-  teams,
-  busy,
-  empty,
-  onAssign,
-}: {
-  people: HrEmployee[];
-  teams: HrTeam[];
-  busy: boolean;
-  empty: string;
-  onAssign: (person: HrEmployee, teamId: string) => Promise<boolean>;
-}) {
-  if (people.length === 0) {
-    return empty ? <p className="hr-org-empty">{empty}</p> : null;
-  }
-  return (
-    <ul className="hr-org-people">
-      {people
-        .slice()
-        .sort((a, b) => fullName(a).localeCompare(fullName(b)))
-        .map((person) => (
-          <li key={person.id} className="hr-org-person">
-            <EmployeePhoto src={person.photo} name={fullName(person)} size="sm" />
-            <span>
-              <strong>{fullName(person)}</strong>
-              <span>{person.designation || person.locationName || person.email}</span>
-            </span>
-            <select
-              aria-label={`Team for ${fullName(person)}`}
-              value={person.teamId ?? ''}
-              disabled={busy}
-              onChange={(event) => void onAssign(person, event.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {teams.map((team) => (
-                <option key={team.id} value={team.id}>
-                  {team.name}
-                  {team.departmentName ? ` · ${team.departmentName}` : ''}
-                </option>
-              ))}
-            </select>
-          </li>
-        ))}
-    </ul>
   );
 }
 

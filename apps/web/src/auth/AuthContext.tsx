@@ -22,7 +22,7 @@ type AuthContextValue = {
   user: AuthUser | null;
   permissions: string[];
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   can: (code: string) => boolean;
   hasRole: (code: string) => boolean;
@@ -41,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { permissions: perms } = await fetchMyPermissions();
     setUser(me);
     setPermissions(perms);
+    return me;
   }, []);
 
   useEffect(() => {
@@ -71,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       await apiLogin(email, password);
-      await loadSession();
+      return loadSession();
     },
     [loadSession],
   );

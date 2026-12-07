@@ -3,7 +3,10 @@ import { promises as fs } from 'fs';
 import * as path from 'path';
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { HARSH_LEAVE, LEAVE_CATALOG } from '../src/hr/leave-catalog';
+import { ensureLeaveDefaults } from '../src/hr/leave-catalog';
+import { LeaveEntitlementService } from '../src/leave/leave-entitlement.service';
+import { LeaveLedgerService } from '../src/leave/leave-ledger.service';
+import type { PrismaService } from '../src/prisma/prisma.service';
 import {
   PERMISSIONS,
   ROLE_CATALOG,
@@ -180,10 +183,8 @@ async function main() {
     return user;
   }
 
-  await upsertUser(
-    adminEmail,
-    ROLE_CATALOG.map((role) => role.code),
-  );
+  // Platform Admin is org governance only — not an employee (no EMP / ESS).
+  await upsertUser(adminEmail, ['SYS']);
   const itUser = await upsertUser('it@peopleos.local', ['ITA', 'EMP']);
   const employeeUser = await upsertUser('employee@peopleos.local', ['EMP']);
   const managerUser = await upsertUser('manager@peopleos.local', ['MGR', 'EMP']);
@@ -214,6 +215,55 @@ async function main() {
   const hyderabad = await ensureNamed('location', 'Hyderabad');
   const mumbai = await ensureNamed('location', 'Mumbai');
 
+  async function ensureJobMaster(
+    kind: 'grade' | 'level' | 'designation' | 'employmentType',
+    name: string,
+  ) {
+    if (kind === 'grade') {
+      return prisma.jobGrade.upsert({
+        where: { tenantId_name: { tenantId: tenant.id, name } },
+        update: {},
+        create: { tenantId: tenant.id, name },
+      });
+    }
+    if (kind === 'level') {
+      return prisma.jobLevel.upsert({
+        where: { tenantId_name: { tenantId: tenant.id, name } },
+        update: {},
+        create: { tenantId: tenant.id, name },
+      });
+    }
+    if (kind === 'designation') {
+      return prisma.designationMaster.upsert({
+        where: { tenantId_name: { tenantId: tenant.id, name } },
+        update: {},
+        create: { tenantId: tenant.id, name },
+      });
+    }
+    return prisma.employmentTypeMaster.upsert({
+      where: { tenantId_name: { tenantId: tenant.id, name } },
+      update: {},
+      create: { tenantId: tenant.id, name },
+    });
+  }
+
+  const gradeA = await ensureJobMaster('grade', 'A');
+  const gradeB = await ensureJobMaster('grade', 'B');
+  await ensureJobMaster('grade', 'C');
+  const levelL1 = await ensureJobMaster('level', 'L1');
+  const levelL2 = await ensureJobMaster('level', 'L2');
+  const levelL3 = await ensureJobMaster('level', 'L3');
+  await ensureJobMaster('level', 'L4');
+  const desigAnalyst = await ensureJobMaster('designation', 'Analyst - Development');
+  const desigEngMgr = await ensureJobMaster('designation', 'Engineering Manager');
+  const desigHrExec = await ensureJobMaster('designation', 'HR Executive');
+  await ensureJobMaster('designation', 'Software Engineer');
+  await ensureJobMaster('designation', 'IT Administrator');
+  const empPermanent = await ensureJobMaster('employmentType', 'Permanent');
+  await ensureJobMaster('employmentType', 'Probation');
+  await ensureJobMaster('employmentType', 'Contract');
+  await ensureJobMaster('employmentType', 'Intern');
+
   async function ensureEmployee(input: {
     userId: string;
     employeeCode: string;
@@ -223,6 +273,11 @@ async function main() {
     photo: string;
     departmentId: string;
     locationId: string;
+    gradeId?: string;
+    levelId?: string;
+    designationId?: string;
+    employmentTypeId?: string;
+    employmentType?: string;
   }) {
     return prisma.employee.upsert({
       where: { userId: input.userId },
@@ -234,10 +289,27 @@ async function main() {
         photo: input.photo,
         departmentId: input.departmentId,
         locationId: input.locationId,
+        gradeId: input.gradeId ?? null,
+        levelId: input.levelId ?? null,
+        designationId: input.designationId ?? null,
+        employmentTypeId: input.employmentTypeId ?? null,
+        employmentType: input.employmentType ?? '',
       },
       create: {
         tenantId: tenant.id,
-        ...input,
+        userId: input.userId,
+        employeeCode: input.employeeCode,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        designation: input.designation,
+        photo: input.photo,
+        departmentId: input.departmentId,
+        locationId: input.locationId,
+        gradeId: input.gradeId ?? null,
+        levelId: input.levelId ?? null,
+        designationId: input.designationId ?? null,
+        employmentTypeId: input.employmentTypeId ?? null,
+        employmentType: input.employmentType ?? '',
       },
     });
   }
@@ -251,6 +323,11 @@ async function main() {
     photo: '/employees/harsh-yadav.png',
     departmentId: engineering.id,
     locationId: noida.id,
+    gradeId: gradeB.id,
+    levelId: levelL1.id,
+    designationId: desigAnalyst.id,
+    employmentTypeId: empPermanent.id,
+    employmentType: 'Permanent',
   });
   const rohit = await ensureEmployee({
     userId: managerUser.id,
@@ -261,6 +338,11 @@ async function main() {
     photo: '/employees/rohit-mehta.png',
     departmentId: engineering.id,
     locationId: bengaluru.id,
+    gradeId: gradeA.id,
+    levelId: levelL3.id,
+    designationId: desigEngMgr.id,
+    employmentTypeId: empPermanent.id,
+    employmentType: 'Permanent',
   });
   const ananya = await ensureEmployee({
     userId: hrUser.id,
@@ -271,6 +353,11 @@ async function main() {
     photo: '/employees/ananya-desai.png',
     departmentId: humanResources.id,
     locationId: mumbai.id,
+    gradeId: gradeB.id,
+    levelId: levelL2.id,
+    designationId: desigHrExec.id,
+    employmentTypeId: empPermanent.id,
+    employmentType: 'Permanent',
   });
 
   async function ensureTeam(
@@ -311,25 +398,7 @@ async function main() {
     data: { teamId: people.id, managerId: null },
   });
 
-  for (const employee of [harsh, rohit, ananya]) {
-    const amounts = employee.id === harsh.id ? HARSH_LEAVE : {};
-    for (const item of LEAVE_CATALOG) {
-      const seeded = amounts[item.code] ?? { entitled: 0, used: 0, pending: 0 };
-      await prisma.leaveBalance.upsert({
-        where: { employeeId_code: { employeeId: employee.id, code: item.code } },
-        update:
-          employee.id === harsh.id
-            ? seeded
-            : {},
-        create: {
-          employeeId: employee.id,
-          code: item.code,
-          type: item.type,
-          ...seeded,
-        },
-      });
-    }
-  }
+  const leaveTypeIds = await ensureLeaveDefaults(prisma, tenant.id);
 
   const general = await prisma.shift.upsert({
     where: { tenantId_code: { tenantId: tenant.id, code: 'GENERAL' } },
@@ -400,6 +469,7 @@ async function main() {
         employeeId: harsh.id,
         code: 'CL',
         type: 'Casual Leave',
+        leaveTypeId: leaveTypeIds.get('CL')!,
         fromDate: new Date('2026-10-22T00:00:00.000Z'),
         toDate: new Date('2026-10-22T00:00:00.000Z'),
         days: 1,
@@ -419,6 +489,7 @@ async function main() {
         employeeId: harsh.id,
         code: 'SL',
         type: 'Sick Leave',
+        leaveTypeId: leaveTypeIds.get('SL')!,
         fromDate: new Date('2026-09-08T00:00:00.000Z'),
         toDate: new Date('2026-09-08T00:00:00.000Z'),
         days: 1,
@@ -429,6 +500,17 @@ async function main() {
         decisionNote: 'Get well soon',
       },
     });
+  }
+
+  // Balances come from the policy and the requests above, never typed in by hand.
+  const leaveLedger = new LeaveLedgerService(prisma as unknown as PrismaService);
+  const leaveEntitlement = new LeaveEntitlementService(
+    prisma as unknown as PrismaService,
+    leaveLedger,
+  );
+  await leaveEntitlement.runAccrual(tenant.id);
+  for (const employee of [harsh, rohit, ananya]) {
+    await leaveLedger.refreshEmployee(prisma, tenant.id, employee.id);
   }
 
   for (const doc of HARSH_DOCUMENTS) {

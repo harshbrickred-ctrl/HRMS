@@ -5,13 +5,15 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { LeaveType, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AttendanceService } from '../attendance/attendance.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { dateOnlyUtc, isoFromDateOnly } from '../attendance/clock';
-import { LEAVE_CATALOG, leaveTypeName } from '../hr/leave-catalog';
+import { addDays, dateOnlyUtc, isoFromDateOnly } from '../attendance/clock';
 import { LEAVE_OFFICER_CODES } from '../rbac/role-matrix';
 import { eachWorkingDate, workingDaysBetween } from './leave-days';
+import { LeaveEntitlementService } from './leave-entitlement.service';
+import { LeaveLedgerService } from './leave-ledger.service';
 import type { ApplyLeaveDto, ApplyLeaveForEmployeeDto, LeaveDecisionDto } from './dto/leave.dto';
 
 function assertDate(value: string) {
@@ -19,19 +21,6 @@ function assertDate(value: string) {
     throw new BadRequestException('Date must be YYYY-MM-DD.');
   }
   return value;
-}
-
-function todayIso() {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-}
-
-function available(entitled: number, used: number, pending: number) {
-  return Math.max(0, entitled - used - pending);
 }
 
 function resolveLeaveHalves(dto: ApplyLeaveDto, fromDate: string, toDate: string) {
@@ -66,46 +55,80 @@ function resolveLeaveHalves(dto: ApplyLeaveDto, fromDate: string, toDate: string
 
 const LEAVE_OFFICERS = new Set<string>(LEAVE_OFFICER_CODES);
 
+const REQUEST_INCLUDE = { leaveType: { select: { name: true } } } as const;
+
+type RequestRow = Prisma.LeaveRequestGetPayload<{ include: typeof REQUEST_INCLUDE }>;
+
+/** What clients need to show and validate a leave type. */
+export function leaveTypeView(type: LeaveType) {
+  return {
+    id: type.id,
+    code: type.code,
+    name: type.name,
+    description: type.description,
+    active: type.active,
+    sortOrder: type.sortOrder,
+    isPaid: type.isPaid,
+    usesBalance: type.usesBalance,
+    allowHalfDay: type.allowHalfDay,
+    pastDays: type.pastDays,
+    futureDays: type.futureDays,
+    sandwichRule: type.sandwichRule,
+    minNoticeDays: type.minNoticeDays,
+    maxConsecutiveDays: type.maxConsecutiveDays,
+    requiresReason: type.requiresReason,
+  };
+}
+
 @Injectable()
 export class LeaveService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly attendance: AttendanceService,
     private readonly notifications: NotificationsService,
+    private readonly ledger: LeaveLedgerService,
+    private readonly entitlement: LeaveEntitlementService,
   ) {}
 
   async myLeave(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('No employee profile for this login.');
+    await this.entitlement.catchUp(user.tenantId);
     const employee = await this.prisma.employee.findUnique({ where: { userId } });
+    const [types, cycle] = await Promise.all([
+      this.prisma.leaveType.findMany({
+        where: { tenantId: user.tenantId, active: true },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
+      this.ledger.currentCycle(user.tenantId),
+    ]);
     if (!employee) {
       return {
-        balances: this.catalogBalances(),
+        balances: types.map((type) => this.balanceRow(type, null)),
         requests: [],
         holidays: await this.holidayDates(user.tenantId, null),
+        types: types.map(leaveTypeView),
+        cycle,
       };
     }
-    const [balances, requests, holidays] = await Promise.all([
-      this.prisma.leaveBalance.findMany({ where: { employeeId: employee.id }, orderBy: { code: 'asc' } }),
+    const [figures, requests, holidays] = await Promise.all([
+      this.ledger.computeMany(user.tenantId, cycle.start),
       this.prisma.leaveRequest.findMany({
         where: { employeeId: employee.id },
+        include: REQUEST_INCLUDE,
         orderBy: { createdAt: 'desc' },
         take: 50,
       }),
       this.holidayDates(employee.tenantId, employee.locationId),
     ]);
-    const mapped = balances.map((row) => ({
-      code: row.code,
-      type: leaveTypeName(row.code, row.type),
-      entitled: row.entitled,
-      used: row.used,
-      pending: row.pending,
-      available: available(row.entitled, row.used, row.pending),
-    }));
     return {
-      balances: mapped.length > 0 ? mapped : this.catalogBalances(),
+      balances: types.map((type) =>
+        this.balanceRow(type, figures.get(`${employee.id}:${type.id}`) ?? null),
+      ),
       requests: requests.map((row) => this.view(row)),
       holidays,
+      types: types.map(leaveTypeView),
+      cycle,
     };
   }
 
@@ -142,8 +165,19 @@ export class LeaveService {
     const fromDate = assertDate(dto.fromDate);
     const toDate = assertDate(dto.toDate || dto.fromDate);
     if (toDate < fromDate) throw new BadRequestException('End date cannot be before start date.');
+
+    const type = await this.prisma.leaveType.findFirst({
+      where: { tenantId: employee.tenantId, code: dto.code, active: true },
+    });
+    if (!type) throw new BadRequestException('Unknown leave type.');
+
     const halves = resolveLeaveHalves(dto, fromDate, toDate);
-    if (fromDate === toDate && (halves.fromHalfStart && halves.fromHalfEnd || halves.toHalfStart || halves.toHalfEnd)) {
+    const anyHalf =
+      halves.fromHalfStart || halves.fromHalfEnd || halves.toHalfStart || halves.toHalfEnd;
+    if (anyHalf && !type.allowHalfDay) {
+      throw new BadRequestException(`${type.name} cannot be taken as a half day.`);
+    }
+    if (fromDate === toDate && ((halves.fromHalfStart && halves.fromHalfEnd) || halves.toHalfStart || halves.toHalfEnd)) {
       throw new BadRequestException('On a single day, choose either Half Day Start or Half Day End.');
     }
     if (fromDate !== toDate && halves.fromHalfStart && halves.fromHalfEnd) {
@@ -153,15 +187,36 @@ export class LeaveService {
       throw new BadRequestException('On the To date, choose either Half Day Start or Half Day End.');
     }
     const reason = dto.reason?.trim() ?? '';
-    const today = todayIso();
-    if (!onBehalf && dto.code !== 'SL' && fromDate < today) {
-      throw new BadRequestException('Leave cannot be applied for a past date.');
+    if (type.requiresReason && !reason) {
+      throw new BadRequestException(`A reason is required for ${type.name}.`);
     }
-    if (!onBehalf && dto.code === 'SL' && (fromDate > today || toDate > today)) {
-      throw new BadRequestException('Sick leave cannot be applied for a future date.');
+
+    const today = this.ledger.today();
+    if (!onBehalf) {
+      if (type.pastDays != null && fromDate < addDays(today, -type.pastDays)) {
+        throw new BadRequestException(
+          type.pastDays === 0
+            ? 'Leave cannot be applied for a past date.'
+            : `${type.name} can be applied up to ${type.pastDays} day(s) back.`,
+        );
+      }
+      if (type.futureDays != null && toDate > addDays(today, type.futureDays)) {
+        throw new BadRequestException(
+          type.futureDays === 0
+            ? `${type.name} cannot be applied for a future date.`
+            : `${type.name} can be applied up to ${type.futureDays} day(s) ahead.`,
+        );
+      }
+      if (type.minNoticeDays > 0 && fromDate < addDays(today, type.minNoticeDays)) {
+        throw new BadRequestException(
+          `${type.name} needs at least ${type.minNoticeDays} day(s) notice.`,
+        );
+      }
+      if (!employee.managerId) {
+        throw new BadRequestException('No manager is assigned for this leave request.');
+      }
     }
-    const catalog = LEAVE_CATALOG.find((item) => item.code === dto.code);
-    if (!catalog) throw new BadRequestException('Unknown leave type.');
+
     const holidays = await this.holidayIsoList(employee.tenantId, employee.locationId);
     const fromIsHalf = halves.fromHalfStart !== halves.fromHalfEnd;
     const toIsHalf = fromDate !== toDate && halves.toHalfStart !== halves.toHalfEnd;
@@ -171,18 +226,21 @@ export class LeaveService {
       holidays,
       fromIsHalf,
       toIsHalf,
-      dto.code === 'EL',
+      type.sandwichRule,
     );
     if (days <= 0) throw new BadRequestException('Selected range has no working days.');
+    if (!onBehalf && type.maxConsecutiveDays != null && days > type.maxConsecutiveDays) {
+      throw new BadRequestException(
+        `${type.name} is limited to ${type.maxConsecutiveDays} day(s) at a time.`,
+      );
+    }
 
-    const balance = await this.prisma.leaveBalance.findUnique({
-      where: { employeeId_code: { employeeId: employee.id, code: dto.code } },
-    });
-    if (!balance) throw new BadRequestException('Unknown leave type.');
-    if (dto.code !== 'LOP') {
-      const left = Math.max(0, balance.entitled - balance.used);
+    if (type.usesBalance) {
+      const cycle = await this.ledger.cycleFor(employee.tenantId, fromDate);
+      const figures = await this.ledger.compute(this.prisma, employee.id, type.id, cycle.start);
+      const left = Math.max(0, figures.available);
       if (days > left) {
-        throw new BadRequestException(`Only ${left} day(s) available for ${balance.type}.`);
+        throw new BadRequestException(`Only ${left} day(s) available for ${type.name}.`);
       }
     }
 
@@ -199,12 +257,13 @@ export class LeaveService {
     }
 
     const request = await this.prisma.$transaction(async (tx) => {
-      return tx.leaveRequest.create({
+      const created = await tx.leaveRequest.create({
         data: {
           tenantId: employee.tenantId,
           employeeId: employee.id,
-          code: dto.code,
-          type: leaveTypeName(dto.code, catalog.type),
+          leaveTypeId: type.id,
+          code: type.code,
+          type: type.name,
           fromDate: dateOnlyUtc(fromDate),
           toDate: dateOnlyUtc(toDate),
           days,
@@ -217,7 +276,10 @@ export class LeaveService {
           reason,
           approverEmployeeId: employee.managerId,
         },
+        include: REQUEST_INCLUDE,
       });
+      await this.ledger.refresh(tx, employee.tenantId, employee.id, type.id);
+      return created;
     });
 
     const manager = employee.managerId
@@ -228,16 +290,15 @@ export class LeaveService {
         tenantId: employee.tenantId,
         userId: manager.userId,
         title: 'Leave request pending',
-        body: `${employee.firstName} ${employee.lastName} · ${catalog.type} · ${fromDate}`,
+        body: `${employee.firstName} ${employee.lastName} · ${type.name} · ${fromDate}`,
         href: '/manager/inbox',
         kind: 'leave',
       });
-    } else if (!employee.managerId) {
-      await this.notifyHrLeaveOfficers(employee, catalog.type, fromDate);
     }
     await this.audit(employee.tenantId, employee.userId, 'leave.request.create', request.id, {
-      code: dto.code,
+      code: type.code,
       days,
+      onBehalf,
     });
     return this.view(request);
   }
@@ -252,21 +313,11 @@ export class LeaveService {
       throw new ConflictException('Only pending leave can be withdrawn.');
     }
     await this.prisma.$transaction(async (tx) => {
-      if (request.code !== 'LOP') {
-        const balance = await tx.leaveBalance.findUnique({
-          where: { employeeId_code: { employeeId: employee.id, code: request.code } },
-        });
-        if (balance) {
-          await tx.leaveBalance.update({
-            where: { id: balance.id },
-            data: { pending: Math.max(0, balance.pending - request.days) },
-          });
-        }
-      }
       await tx.leaveRequest.update({
         where: { id: request.id },
         data: { status: 'Withdrawn', decidedAt: new Date() },
       });
+      await this.ledger.refresh(tx, employee.tenantId, employee.id, request.leaveTypeId);
     });
     await this.audit(employee.tenantId, employee.userId, 'leave.request.withdraw', request.id, {});
     return this.myLeave(userId);
@@ -281,6 +332,7 @@ export class LeaveService {
     const people = new Map(reports.map((row) => [row.id, row]));
     const requests = await this.prisma.leaveRequest.findMany({
       where: { tenantId: manager.tenantId, employeeId: { in: ids } },
+      include: REQUEST_INCLUDE,
       orderBy: { createdAt: 'desc' },
     });
     return {
@@ -298,7 +350,7 @@ export class LeaveService {
     }
     const requests = await this.prisma.leaveRequest.findMany({
       where: { tenantId: actor.tenantId, status: 'Pending' },
-      include: { employee: true },
+      include: { ...REQUEST_INCLUDE, employee: true },
       orderBy: { createdAt: 'desc' },
     });
     return {
@@ -313,7 +365,7 @@ export class LeaveService {
     const actor = await this.actor(userId);
     const request = await this.prisma.leaveRequest.findFirst({
       where: { id, tenantId: actor.tenantId },
-      include: { employee: true },
+      include: { employee: true, leaveType: true },
     });
     if (!request) throw new NotFoundException('Leave request not found.');
     const isManager = actor.employee != null && request.employee.managerId === actor.employee.id;
@@ -328,31 +380,13 @@ export class LeaveService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      if (request.code !== 'LOP') {
-        const balance = await tx.leaveBalance.findUnique({
-          where: {
-            employeeId_code: { employeeId: request.employeeId, code: request.code },
-          },
-        });
-        if (balance) {
-          if (dto.status === 'Approved') {
-            const left = Math.max(0, balance.entitled - balance.used);
-            if (request.days > left) {
-              throw new BadRequestException(`Only ${left} day(s) left for ${request.type}.`);
-            }
-            await tx.leaveBalance.update({
-              where: { id: balance.id },
-              data: {
-                pending: Math.max(0, balance.pending - request.days),
-                used: balance.used + request.days,
-              },
-            });
-          } else {
-            await tx.leaveBalance.update({
-              where: { id: balance.id },
-              data: { pending: Math.max(0, balance.pending - request.days) },
-            });
-          }
+      if (dto.status === 'Approved' && request.leaveType.usesBalance) {
+        const cycle = await this.ledger.cycleFor(request.tenantId, isoFromDateOnly(request.fromDate), tx);
+        // The request already counts as pending, so approving it does not change what is available.
+        const figures = await this.ledger.compute(tx, request.employeeId, request.leaveTypeId, cycle.start);
+        if (figures.available < 0) {
+          const left = Math.max(0, figures.available + request.days);
+          throw new BadRequestException(`Only ${left} day(s) left for ${request.leaveType.name}.`);
         }
       }
       await tx.leaveRequest.update({
@@ -363,6 +397,7 @@ export class LeaveService {
           decidedAt: new Date(),
         },
       });
+      await this.ledger.refresh(tx, request.tenantId, request.employeeId, request.leaveTypeId);
     });
 
     if (dto.status === 'Approved') {
@@ -387,7 +422,7 @@ export class LeaveService {
         tenantId: request.tenantId,
         userId: request.employee.userId,
         title: dto.status === 'Approved' ? 'Leave approved' : 'Leave rejected',
-        body: `${request.type} · ${isoFromDateOnly(request.fromDate)}`,
+        body: `${request.leaveType.name} · ${isoFromDateOnly(request.fromDate)}`,
         href: '/ess/leave',
         kind: 'leave',
       });
@@ -396,7 +431,72 @@ export class LeaveService {
       status: dto.status,
     });
     return this.view(
-      await this.prisma.leaveRequest.findUniqueOrThrow({ where: { id: request.id } }),
+      await this.prisma.leaveRequest.findUniqueOrThrow({
+        where: { id: request.id },
+        include: REQUEST_INCLUDE,
+      }),
+    );
+  }
+
+  /**
+   * Admin correction: reverse an approved leave. The balance returns because used is derived
+   * from approved requests, and the leave marks on attendance are cleared.
+   */
+  async cancel(actorUserId: string, id: string, reason: string) {
+    const actor = await this.actor(actorUserId);
+    const note = reason?.trim();
+    if (!note) throw new BadRequestException('A reason is required to cancel leave.');
+    const request = await this.prisma.leaveRequest.findFirst({
+      where: { id, tenantId: actor.tenantId },
+      include: { employee: true, leaveType: true },
+    });
+    if (!request) throw new NotFoundException('Leave request not found.');
+    if (request.status !== 'Approved') {
+      throw new ConflictException(
+        'Only approved leave can be cancelled. Reject or withdraw pending leave instead.',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.leaveRequest.update({
+        where: { id: request.id },
+        data: {
+          status: 'Cancelled',
+          cancelledAt: new Date(),
+          cancelledById: actor.userId,
+          cancelReason: note,
+        },
+      });
+      await this.ledger.refresh(tx, request.tenantId, request.employeeId, request.leaveTypeId);
+    });
+
+    const holidays = await this.holidayIsoList(request.tenantId, request.employee.locationId);
+    const dates = eachWorkingDate(
+      isoFromDateOnly(request.fromDate),
+      isoFromDateOnly(request.toDate),
+      holidays,
+    );
+    await this.attendance.clearLeaveDays(request.employeeId, dates, `Leave cancelled: ${note}`);
+
+    if (request.employee.userId) {
+      await this.notifications.notify({
+        tenantId: request.tenantId,
+        userId: request.employee.userId,
+        title: 'Leave cancelled',
+        body: `${request.leaveType.name} · ${isoFromDateOnly(request.fromDate)} · ${note}`,
+        href: '/ess/leave',
+        kind: 'leave',
+      });
+    }
+    await this.audit(actor.tenantId, actor.userId, 'leave.request.cancel', request.id, {
+      reason: note,
+      days: request.days,
+    });
+    return this.view(
+      await this.prisma.leaveRequest.findUniqueOrThrow({
+        where: { id: request.id },
+        include: REQUEST_INCLUDE,
+      }),
     );
   }
 
@@ -418,43 +518,22 @@ export class LeaveService {
     return rows.map((row) => row.date);
   }
 
-  private catalogBalances() {
-    return LEAVE_CATALOG.map((item) => ({
-      code: item.code,
-      type: item.type,
-      entitled: 0,
-      used: 0,
-      pending: 0,
-      available: 0,
-    }));
-  }
-
-  private async notifyHrLeaveOfficers(
-    employee: { id: string; tenantId: string; userId: string | null; firstName: string; lastName: string },
-    leaveType: string,
-    fromDate: string,
+  private balanceRow(
+    type: LeaveType,
+    figures: { entitled: number; used: number; pending: number; available: number } | null,
   ) {
-    const officers = await this.prisma.user.findMany({
-      where: {
-        tenantId: employee.tenantId,
-        status: 'ACTIVE',
-        id: employee.userId ? { not: employee.userId } : undefined,
-        roles: { some: { role: { code: { in: ['HRA', 'HRH', 'HRBP', 'HR_EXEC', 'HR_HEAD'] } } } },
-      },
-      select: { id: true },
-    });
-    await Promise.all(
-      officers.map((officer) =>
-        this.notifications.notify({
-          tenantId: employee.tenantId,
-          userId: officer.id,
-          title: 'Leave request pending',
-          body: `${employee.firstName} ${employee.lastName} · ${leaveType} · ${fromDate}`,
-          href: '/hr/leave',
-          kind: 'leave',
-        }),
-      ),
-    );
+    const row = figures ?? { entitled: 0, used: 0, pending: 0, available: 0 };
+    return {
+      leaveTypeId: type.id,
+      code: type.code,
+      type: type.name,
+      usesBalance: type.usesBalance,
+      isPaid: type.isPaid,
+      entitled: row.entitled,
+      used: row.used,
+      pending: row.pending,
+      available: type.usesBalance ? Math.max(0, row.available) : 0,
+    };
   }
 
   private async isLeaveOfficer(userId: string) {
@@ -483,31 +562,15 @@ export class LeaveService {
     return employee;
   }
 
-  private view(row: {
-    id: string;
-    employeeId: string;
-    code: string;
-    type: string;
-    fromDate: Date;
-    toDate: Date;
-    days: number;
-    halfDayStart: boolean;
-    halfDayEnd: boolean;
-    fromHalfStart: boolean;
-    fromHalfEnd: boolean;
-    toHalfStart: boolean;
-    toHalfEnd: boolean;
-    reason: string;
-    status: string;
-    decisionNote: string;
-    decidedAt: Date | null;
-    createdAt: Date;
-  }) {
+  /** Public so the admin API returns requests in exactly the same shape. */
+  view(row: RequestRow) {
+    const name = row.leaveType?.name ?? row.type;
     return {
       id: row.id,
       employeeId: row.employeeId,
+      leaveTypeId: row.leaveTypeId,
       code: row.code,
-      type: leaveTypeName(row.code, row.type),
+      type: name,
       typeCode: row.code,
       startDate: isoFromDateOnly(row.fromDate),
       endDate: isoFromDateOnly(row.toDate),
@@ -522,11 +585,13 @@ export class LeaveService {
       status: row.status,
       decisionNote: row.decisionNote,
       decidedAt: row.decidedAt?.toISOString() ?? null,
+      cancelledAt: row.cancelledAt?.toISOString() ?? null,
+      cancelReason: row.cancelReason,
       submittedAt: row.createdAt.toISOString(),
     };
   }
 
-  private person(employee?: { id: string; firstName: string; lastName: string; photo: string; employeeCode: string } | null) {
+  person(employee?: { id: string; firstName: string; lastName: string; photo: string; employeeCode: string } | null) {
     if (!employee) return null;
     return {
       id: employee.id,

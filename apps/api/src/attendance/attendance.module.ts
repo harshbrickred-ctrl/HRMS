@@ -1,6 +1,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { RbacModule } from '../rbac/rbac.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { AdminAttendanceController } from '../admin/attendance/admin-attendance.controller';
 import { AttendanceAdminController } from './attendance-admin.controller';
 import { AttendanceSelfController } from './attendance-self.controller';
 import { AttendanceTeamController } from './attendance-team.controller';
@@ -14,6 +15,7 @@ import { IclockController } from './iclock.controller';
     AttendanceTeamController,
     AttendanceAdminController,
     IclockController,
+    AdminAttendanceController,
   ],
   providers: [AttendanceService],
   exports: [AttendanceService],

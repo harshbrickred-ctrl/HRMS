@@ -172,16 +172,6 @@ export function updateHrEmployee(
   return apiFetch<HrEmployee>(`/hr/employees/${id}`, { method: 'PATCH', body: JSON.stringify(input) });
 }
 
-export function updateHrLeaveBalances(
-  id: string,
-  balances: Array<{ code: string; entitled: number; used: number; pending: number }>,
-) {
-  return apiFetch<HrEmployee>(`/hr/employees/${id}/leave-balances`, {
-    method: 'PUT',
-    body: JSON.stringify({ balances }),
-  });
-}
-
 export function uploadHrDocument(employeeId: string, file: File, category: string) {
   const body = new FormData();
   body.set('file', file);

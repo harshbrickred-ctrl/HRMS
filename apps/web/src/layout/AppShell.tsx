@@ -11,9 +11,15 @@ import {
   titleForPath,
   writeSidebarCollapsed,
 } from './appNav';
+import {
+  ADMIN_ROLES,
+  defaultHomePath,
+  userHasAnyRole,
+} from '../workspace/roleCatalog';
 import { NavIcon } from './navIcons';
 import { NotificationBell } from './NotificationBell';
 import { UserMenu } from './UserMenu';
+import '../workspace/admin';
 import './AppShell.css';
 
 export function AppShell() {
@@ -25,6 +31,10 @@ export function AppShell() {
 
   const sections = useMemo(
     () => navSectionsForUser(user?.roles),
+    [user?.roles],
+  );
+  const homePath = useMemo(
+    () => defaultHomePath(user?.roles),
     [user?.roles],
   );
   const pageTitle = titleForPath(location.pathname, sections);
@@ -47,10 +57,27 @@ export function AppShell() {
     setCollapsed((v) => !v);
   }
 
+  const isAdminPortal = userHasAnyRole(user?.roles, ADMIN_ROLES);
+  const hidePageHead =
+    location.pathname === '/ess' ||
+    location.pathname === '/admin' ||
+    location.pathname.startsWith('/admin/') ||
+    location.pathname === '/exec' ||
+    location.pathname.startsWith('/exec/') ||
+    location.pathname === '/hr' ||
+    location.pathname === '/hr/attendance' ||
+    location.pathname === '/hr/leave' ||
+    location.pathname === '/hr/workflows' ||
+    location.pathname === '/hr/documents' ||
+    location.pathname.startsWith('/finance') ||
+    location.pathname === '/it' ||
+    location.pathname === '/it/assets';
+
   const shellClass = [
     'app-shell',
     navOpen ? 'is-nav-open' : '',
     collapsed ? 'is-side-collapsed' : '',
+    isAdminPortal ? 'is-admin-portal' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -69,7 +96,7 @@ export function AppShell() {
           >
             <Menu size={18} aria-hidden />
           </button>
-          <Link to="/ess" className="app-shell-brand">
+          <Link to={homePath} className="app-shell-brand">
             PeopleOS
           </Link>
         </div>
@@ -157,7 +184,7 @@ export function AppShell() {
 
         <main ref={mainRef} className="app-shell-main" role="main">
           <div className="app-shell-main-inner">
-            {location.pathname === '/ess' ? null : (
+            {hidePageHead ? null : (
               <header className="app-shell-pagehead">
                 <h1>{pageTitle}</h1>
               </header>

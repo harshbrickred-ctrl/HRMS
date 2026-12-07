@@ -105,9 +105,27 @@ export const LEADERSHIP_ROLES = ['EXEC', 'LEADERSHIP_READ'];
 export const FINANCE_ROLES = ['FIN', 'ACC', 'FINANCE_READ', 'PAY'];
 export const AUDIT_ROLES = ['AUD', 'SYS', 'SECURITY_ADMIN', 'LEG'];
 
+/**
+ * Admin and Leadership are org-governance personas — they do not use ESS / "Me".
+ * Admin-primary wins even if EMP (or other) roles are also present on the account.
+ */
+export function isEssExcluded(userRoles: string[] | undefined): boolean {
+  return (
+    userHasAnyRole(userRoles, ADMIN_ROLES) ||
+    userHasAnyRole(userRoles, LEADERSHIP_ROLES)
+  );
+}
+
+/** Post-login / fallback home by governance priority: Admin → Leadership → ESS. */
+export function defaultHomePath(userRoles: string[] | undefined): string {
+  if (userHasAnyRole(userRoles, ADMIN_ROLES)) return '/admin';
+  if (userHasAnyRole(userRoles, LEADERSHIP_ROLES)) return '/exec';
+  return '/ess';
+}
+
 export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
-  EMP: ['attendance.self', 'leave.self', 'helpdesk.self', 'payslip.self', 'tax.self', 'assets.self'],
-  ALU: ['payslip.self', 'tax.self', 'leave.self'],
+  EMP: ['attendance.self', 'leave.self', 'helpdesk.self', 'payslip.self', 'assets.self'],
+  ALU: ['payslip.self', 'leave.self'],
   MGR: [
     'reports.read',
     'attendance.self',
@@ -118,7 +136,6 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'leave.approve',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
     'assets.self',
   ],
   HRA: [
@@ -136,11 +153,8 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'helpdesk.self',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'payslip.self',
-    'tax.self',
     'assets.self',
-    'bulletin.manage',
   ],
   HRH: [
     'rbac.read',
@@ -159,11 +173,8 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'helpdesk.self',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'payslip.self',
-    'tax.self',
     'assets.self',
-    'bulletin.manage',
   ],
   HRBP: [
     'hr.manage',
@@ -175,50 +186,34 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'helpdesk.manage',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
     'salary.manage',
-    'tax.manage',
     'assets.self',
   ],
-  REC: ['reports.read', 'leave.self', 'helpdesk.self', 'payslip.self', 'tax.self', 'assets.self'],
+  REC: ['reports.read', 'leave.self', 'helpdesk.self', 'payslip.self', 'assets.self'],
   PAY: [
     'reports.read',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'payslip.self',
-    'tax.self',
     'hr.manage',
     'attendance.self',
     'leave.self',
     'helpdesk.self',
     'assets.self',
   ],
-  LP: ['reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self', 'tax.self', 'assets.self'],
+  LP: ['reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self', 'assets.self'],
   FIN: [
     'reports.read',
     'audit.read',
     'payslip.self',
-    'tax.self',
     'payslip.manage',
     'salary.manage',
-    'tax.manage',
     'attendance.self',
     'leave.self',
     'helpdesk.self',
     'assets.self',
   ],
-  ACC: [
-    'reports.read',
-    'salary.manage',
-    'tax.manage',
-    'payslip.self',
-    'tax.self',
-    'attendance.self',
-    'leave.self',
-    'helpdesk.self',
-    'assets.self',
-  ],
+  ACC: ['reports.read', 'salary.manage', 'payslip.self', 'attendance.self', 'leave.self', 'helpdesk.self', 'assets.self'],
   ITA: [
     'attendance.self',
     'attendance.device.manage',
@@ -229,37 +224,19 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'assets.tickets.manage',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
   ],
   SYS: [
     'rbac.assign',
     'rbac.read',
     'identity.manage',
     'audit.read',
-    'reports.read',
-    'hr.manage',
-    'attendance.self',
-    'attendance.team.read',
-    'attendance.approve',
-    'attendance.manage',
-    'attendance.override',
-    'attendance.period.lock',
-    'attendance.device.manage',
-    'leave.self',
-    'leave.team.read',
-    'leave.approve',
-    'leave.manage',
-    'helpdesk.self',
-    'helpdesk.manage',
-    'payslip.self',
-    'payslip.manage',
-    'salary.manage',
-    'tax.self',
-    'tax.manage',
-    'assets.self',
-    'assets.manage',
-    'assets.tickets.manage',
-    'bulletin.manage',
+    'admin.workforce.manage',
+    'admin.leave.manage',
+    'admin.attendance.manage',
+    'admin.payroll.manage',
+    'admin.documents.manage',
+    'admin.assets.manage',
+    'admin.reports.read',
   ],
   ADM: [
     'assets.self',
@@ -269,9 +246,8 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'attendance.self',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
   ],
-  LEG: ['audit.read', 'reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self', 'tax.self'],
+  LEG: ['audit.read', 'reports.read', 'leave.self', 'attendance.self', 'helpdesk.self', 'payslip.self'],
   AUD: ['audit.read', 'reports.read'],
   EXEC: [
     'audit.read',
@@ -280,7 +256,6 @@ export const ROLE_PERMISSION_MATRIX: Record<string, string[]> = {
     'attendance.self',
     'helpdesk.self',
     'payslip.self',
-    'tax.self',
     'assets.self',
   ],
 };
@@ -312,12 +287,16 @@ export const PERMISSION_LABELS: Record<string, string> = {
   'payslip.self': 'Own payslips',
   'payslip.manage': 'Payslip admin',
   'salary.manage': 'Salary upload',
-  'tax.self': 'Own tax declaration',
-  'tax.manage': 'Tax reviews',
   'assets.self': 'Own assets',
   'assets.manage': 'Asset register',
   'assets.tickets.manage': 'Asset tickets',
-  'bulletin.manage': 'Bulletin board',
+  'admin.workforce.manage': 'Admin: workforce',
+  'admin.leave.manage': 'Admin: leave',
+  'admin.attendance.manage': 'Admin: attendance',
+  'admin.payroll.manage': 'Admin: payroll',
+  'admin.documents.manage': 'Admin: documents',
+  'admin.assets.manage': 'Admin: assets',
+  'admin.reports.read': 'Admin: reports',
 };
 
 export const PERMISSION_GROUPS: Array<{ title: string; codes: string[] }> = [
@@ -337,9 +316,20 @@ export const PERMISSION_GROUPS: Array<{ title: string; codes: string[] }> = [
   },
   { title: 'Leave', codes: ['leave.self', 'leave.team.read', 'leave.approve', 'leave.manage'] },
   { title: 'Helpdesk', codes: ['helpdesk.self', 'helpdesk.manage'] },
-  { title: 'Pay', codes: ['payslip.self', 'payslip.manage', 'salary.manage', 'tax.self', 'tax.manage'] },
+  { title: 'Pay', codes: ['payslip.self', 'payslip.manage', 'salary.manage'] },
   { title: 'Assets', codes: ['assets.self', 'assets.manage', 'assets.tickets.manage'] },
-  { title: 'Bulletin', codes: ['bulletin.manage'] },
+  {
+    title: 'Admin',
+    codes: [
+      'admin.workforce.manage',
+      'admin.leave.manage',
+      'admin.attendance.manage',
+      'admin.payroll.manage',
+      'admin.documents.manage',
+      'admin.assets.manage',
+      'admin.reports.read',
+    ],
+  },
 ];
 
 export const ROLE_LABELS: Record<string, string> = Object.fromEntries(

@@ -218,20 +218,25 @@ export function FinancePayoutPage() {
   const failedRows = selectedRows.filter((row) => row.paymentStatus === 'failed');
 
   return (
-    <div className="hr-master">
-      <div className="hr-master-bar">
+    <div className="hr-master admin-page">
+      <header className="admin-page-head">
         <div>
-          <p className="hr-master-lead">
+          <h1>Payout</h1>
+          <p className="admin-page-sub">
             {batch.totalEmployees} employees · {formatSalary(batch.totalNet)}
             {batch.approved ? ' · Approved' : ' · Waiting for HR Head approval'}
-            {method === 'file' && selected.length ? ` · ${selected.length} selected · ${formatSalary(selectedNet)}` : ''}
+            {method === 'file' && selected.length
+              ? ` · ${selected.length} selected · ${formatSalary(selectedNet)}`
+              : ''}
           </p>
         </div>
-        <label>
-          Month
-          <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
-        </label>
-      </div>
+        <div className="admin-page-actions">
+          <label>
+            Month
+            <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
+          </label>
+        </div>
+      </header>
 
       <div className="hr-segment" role="group" aria-label="Payout method">
         <button type="button" aria-pressed={method === 'file'} onClick={() => setMethod('file')}>

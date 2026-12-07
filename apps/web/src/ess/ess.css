@@ -219,7 +219,8 @@
   border-color: var(--chip-danger-line);
 }
 
-.ess-chip-withdrawn {
+.ess-chip-withdrawn,
+.ess-chip-cancelled {
   background: var(--chip-neutral-bg);
   color: var(--chip-neutral-ink);
   border-color: var(--chip-neutral-line);

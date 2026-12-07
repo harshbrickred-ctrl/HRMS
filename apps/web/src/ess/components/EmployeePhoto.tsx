@@ -1,3 +1,5 @@
+import { assetUrl } from '../../lib/api';
+
 type EmployeePhotoProps = {
   src: string;
   name: string;
@@ -11,7 +13,8 @@ function initials(name: string) {
 }
 
 export function EmployeePhoto({ src, name, size = 'md' }: EmployeePhotoProps) {
-  if (!src) {
+  const resolved = assetUrl(src);
+  if (!resolved) {
     return (
       <span className={`ess-employee-photo ess-employee-photo--${size}`} aria-hidden>
         {initials(name)}
@@ -21,7 +24,7 @@ export function EmployeePhoto({ src, name, size = 'md' }: EmployeePhotoProps) {
   return (
     <img
       className={`ess-employee-photo ess-employee-photo--${size}`}
-      src={src}
+      src={resolved}
       alt={`${name} photo`}
     />
   );

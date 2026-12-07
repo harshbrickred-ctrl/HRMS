@@ -4,7 +4,6 @@ import { StatusChip } from '../ess/components/StatusChip';
 import { fetchHrEmployees, type HrEmployee } from './hrApi';
 import {
   createDevice,
-  createHoliday,
   downloadRegister,
   enrollDevice,
   fetchAttendanceExceptions,
@@ -57,8 +56,6 @@ export function HrAttendanceAdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [holidayName, setHolidayName] = useState('');
-  const [holidayDate, setHolidayDate] = useState('');
   const [serial, setSerial] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [enrollPin, setEnrollPin] = useState('');
@@ -100,20 +97,6 @@ export function HrAttendanceAdminPage() {
 
   const selected = exceptions.find((item) => `${item.employeeId}:${item.date}` === selectedId) ?? null;
   const shift = shifts[0];
-
-  async function onHoliday(event: FormEvent) {
-    event.preventDefault();
-    try {
-      await createHoliday({ date: holidayDate, name: holidayName });
-      setHolidayName('');
-      setHolidayDate('');
-      setMessage('Holiday saved.');
-      showToast('Holiday saved.');
-      load();
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not save the holiday.');
-    }
-  }
 
   async function onDevice(event: FormEvent) {
     event.preventDefault();
@@ -187,11 +170,11 @@ export function HrAttendanceAdminPage() {
   }
 
   return (
-    <div className="hr-att">
-      <header className="hr-att-head">
+    <div className="hr-att admin-page">
+      <header className="admin-page-head">
         <div>
-          <h1>Attendance</h1>
-          <p>
+          <h1>Attendance Admin</h1>
+          <p className="admin-page-sub">
             Exceptions, eSSL devices, and the PeopleOS month. This register stays in PeopleOS.
           </p>
         </div>
@@ -373,19 +356,9 @@ export function HrAttendanceAdminPage() {
               </li>
             ))}
           </ul>
-          <form className="ess-form" onSubmit={(event) => void onHoliday(event)}>
-            <div className="ess-field">
-              <label htmlFor="holiday-date">Date</label>
-              <input id="holiday-date" type="date" value={holidayDate} onChange={(event) => setHolidayDate(event.target.value)} required />
-            </div>
-            <div className="ess-field">
-              <label htmlFor="holiday-name">Name</label>
-              <input id="holiday-name" value={holidayName} onChange={(event) => setHolidayName(event.target.value)} required />
-            </div>
-            <button type="submit" className="ess-btn ess-btn-primary">
-              Add holiday
-            </button>
-          </form>
+          <p className="hr-att-note">
+            The holiday calendar is maintained by Admin.
+          </p>
         </section>
 
         <section className="hr-att-panel">

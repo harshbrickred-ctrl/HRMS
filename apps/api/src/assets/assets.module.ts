@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { RbacModule } from '../rbac/rbac.module';
+import { AdminAssetAllocationsController } from '../admin/assets/admin-asset-allocations.controller';
+import { AdminAssetCategoriesController } from '../admin/assets/admin-asset-categories.controller';
+import { AdminAssetOperationsController } from '../admin/assets/admin-asset-operations.controller';
+import { AdminAssetsController } from '../admin/assets/admin-assets.controller';
 import { AssetAllocationsController } from './asset-allocations.controller';
 import { AssetAllocationsService } from './asset-allocations.service';
 import { AssetCategoriesController } from './asset-categories.controller';
@@ -25,6 +29,11 @@ import { AssetsService } from './assets.service';
     AssetOperationsController,
     AssetAllocationsController,
     AssetsController,
+    // Admin routes (admin/assets/...): literal routes first, then the :id routes.
+    AdminAssetCategoriesController,
+    AdminAssetOperationsController,
+    AdminAssetAllocationsController,
+    AdminAssetsController,
   ],
   providers: [
     AssetSupport,

@@ -19,13 +19,11 @@ import { CurrentUser, type AuthUser } from '../auth/current-user.decorator';
 import { Permissions } from '../rbac/permissions.decorator';
 import { PermissionsGuard } from '../rbac/permissions.guard';
 import {
-  AdjustLeaveDto,
+  BulkCreateEmployeesDto,
   CreateEmployeeDto,
   CreateTeamDto,
-  InsuranceDto,
   NameDto,
   UpdateEmployeeDto,
-  UpdateLeaveBalancesDto,
   UpdateTeamDto,
 } from './dto/hr.dto';
 import { HrService } from './hr.service';
@@ -93,6 +91,82 @@ export class HrController {
     return this.hr.deleteLocation(user.tenantId, id);
   }
 
+  @Post('grades')
+  createGrade(@CurrentUser() user: AuthUser, @Body() dto: NameDto) {
+    return this.hr.createJobMaster(user.tenantId, 'grade', dto.name);
+  }
+
+  @Patch('grades/:id')
+  renameGrade(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: NameDto,
+  ) {
+    return this.hr.renameJobMaster(user.tenantId, 'grade', id, dto.name);
+  }
+
+  @Delete('grades/:id')
+  deleteGrade(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.hr.deleteJobMaster(user.tenantId, 'grade', id);
+  }
+
+  @Post('levels')
+  createLevel(@CurrentUser() user: AuthUser, @Body() dto: NameDto) {
+    return this.hr.createJobMaster(user.tenantId, 'level', dto.name);
+  }
+
+  @Patch('levels/:id')
+  renameLevel(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: NameDto,
+  ) {
+    return this.hr.renameJobMaster(user.tenantId, 'level', id, dto.name);
+  }
+
+  @Delete('levels/:id')
+  deleteLevel(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.hr.deleteJobMaster(user.tenantId, 'level', id);
+  }
+
+  @Post('designations')
+  createDesignation(@CurrentUser() user: AuthUser, @Body() dto: NameDto) {
+    return this.hr.createJobMaster(user.tenantId, 'designation', dto.name);
+  }
+
+  @Patch('designations/:id')
+  renameDesignation(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: NameDto,
+  ) {
+    return this.hr.renameJobMaster(user.tenantId, 'designation', id, dto.name);
+  }
+
+  @Delete('designations/:id')
+  deleteDesignation(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.hr.deleteJobMaster(user.tenantId, 'designation', id);
+  }
+
+  @Post('employment-types')
+  createEmploymentType(@CurrentUser() user: AuthUser, @Body() dto: NameDto) {
+    return this.hr.createJobMaster(user.tenantId, 'employmentType', dto.name);
+  }
+
+  @Patch('employment-types/:id')
+  renameEmploymentType(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: NameDto,
+  ) {
+    return this.hr.renameJobMaster(user.tenantId, 'employmentType', id, dto.name);
+  }
+
+  @Delete('employment-types/:id')
+  deleteEmploymentType(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.hr.deleteJobMaster(user.tenantId, 'employmentType', id);
+  }
+
   @Post('teams')
   createTeam(@CurrentUser() user: AuthUser, @Body() dto: CreateTeamDto) {
     return this.hr.createTeam(user.tenantId, dto);
@@ -127,6 +201,11 @@ export class HrController {
     return this.hr.createEmployee(user.tenantId, user.userId, dto);
   }
 
+  @Post('employees/bulk')
+  createEmployeesBulk(@CurrentUser() user: AuthUser, @Body() dto: BulkCreateEmployeesDto) {
+    return this.hr.createEmployeesBulk(user.tenantId, user.userId, dto.employees);
+  }
+
   @Patch('employees/:id')
   updateEmployee(
     @CurrentUser() user: AuthUser,
@@ -136,37 +215,21 @@ export class HrController {
     return this.hr.updateEmployee(user.tenantId, user.userId, id, dto);
   }
 
-  @Post('employees/:id/insurance')
-  addInsurance(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: InsuranceDto) {
-    return this.hr.addInsurance(user.tenantId, id, dto);
-  }
-
-  @Patch('employees/:id/insurance/:policyId')
-  updateInsurance(
+  @Post('employees/:id/photo')
+  @UseInterceptors(
+    FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } }),
+  )
+  uploadPhoto(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
-    @Param('policyId') policyId: string,
-    @Body() dto: InsuranceDto,
+    @UploadedFile() file: UploadFile,
   ) {
-    return this.hr.updateInsurance(user.tenantId, id, policyId, dto);
+    return this.hr.setEmployeePhoto(user.tenantId, user.userId, id, file);
   }
 
-  @Delete('employees/:id/insurance/:policyId')
-  removeInsurance(
-    @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
-    @Param('policyId') policyId: string,
-  ) {
-    return this.hr.deleteInsurance(user.tenantId, id, policyId);
-  }
-
-  @Put('employees/:id/leave-balances')
-  updateLeave(
-    @CurrentUser() user: AuthUser,
-    @Param('id') id: string,
-    @Body() dto: UpdateLeaveBalancesDto,
-  ) {
-    return this.hr.updateLeaveBalances(user.tenantId, id, dto);
+  @Delete('employees/:id/photo')
+  clearPhoto(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.hr.clearEmployeePhoto(user.tenantId, user.userId, id);
   }
 
   @Post('employees/:id/documents')
@@ -218,16 +281,6 @@ export class HrSelfController {
   @Get('directory')
   directory(@CurrentUser() user: AuthUser) {
     return this.hr.directory(user.tenantId);
-  }
-
-  @Get('celebrations')
-  celebrations(@CurrentUser() user: AuthUser) {
-    return this.hr.celebrations(user.tenantId);
-  }
-
-  @Post('leave')
-  leave(@CurrentUser() user: AuthUser, @Body() dto: AdjustLeaveDto) {
-    return this.hr.adjustMyLeave(user.userId, dto);
   }
 
   @Get('documents/:documentId')

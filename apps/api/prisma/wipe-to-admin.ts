@@ -133,12 +133,10 @@ async function main() {
     },
   });
 
-  // Main admin gets every catalogue role so all nav and screens open.
-  for (const role of ROLE_CATALOG) {
-    const roleId = rolesByCode.get(role.code);
-    if (!roleId) continue;
-    await prisma.userRole.create({ data: { userId: admin.id, roleId } });
-  }
+  // The main admin holds SYS only. The admin portal does not borrow any other role.
+  const sysRoleId = rolesByCode.get('SYS');
+  if (!sysRoleId) throw new Error('SYS role missing from the catalogue.');
+  await prisma.userRole.create({ data: { userId: admin.id, roleId: sysRoleId } });
 
   const users = await prisma.user.count();
   const employees = await prisma.employee.count();

@@ -44,13 +44,14 @@ export default function MoreScreen() {
   const roles = user?.roles;
 
   const isSys = userHasAnyRole(roles, ADMIN_ROLES);
-  const isManager = isSys || userHasAnyRole(roles, MANAGER_ROLES);
-  const isHr = isSys || userHasAnyRole(roles, HR_ROLES);
-  const isAdminNav = isSys || userHasAnyRole(roles, ADMIN_ROLES);
+  // The admin role is its own portal: it does not stand in for any other role.
+  const isManager = userHasAnyRole(roles, MANAGER_ROLES);
+  const isHr = userHasAnyRole(roles, HR_ROLES);
+  const isAdminNav = isSys;
   const canAssignRoles = can('rbac.assign');
-  const isIt = isSys || userHasAnyRole(roles, IT_ROLES);
-  const isFinance = isSys || userHasAnyRole(roles, FINANCE_ROLES);
-  const isLeadership = isSys || userHasAnyRole(roles, LEADERSHIP_ROLES);
+  const isIt = userHasAnyRole(roles, IT_ROLES);
+  const isFinance = userHasAnyRole(roles, FINANCE_ROLES);
+  const isLeadership = userHasAnyRole(roles, LEADERSHIP_ROLES);
 
   const roleNames = useMemo(
     () => (roles?.length ? roles.map((code) => roleLabel(code)).join(', ') : '—'),
@@ -77,7 +78,7 @@ export default function MoreScreen() {
         { href: '/hr', label: 'Overview' },
         { href: '/hr/employees', label: 'Employees' },
         { href: '/hr/organization', label: 'Organization' },
-        { href: '/hr/leave', label: 'Leave Admin' },
+        { href: '/hr/leave', label: 'Leave' },
         { href: '/hr/attendance', label: 'Attendance Admin' },
         { href: '/hr/documents', label: 'Documents' },
         { href: '/hr/workflows', label: 'Workflows' },
@@ -110,11 +111,6 @@ export default function MoreScreen() {
         { href: '/admin/settings', label: 'System settings' },
         { href: '/admin/jobs', label: 'Jobs' },
       ],
-    });
-  } else if (canAssignRoles) {
-    sections.push({
-      title: 'Access',
-      items: [{ href: '/admin/roles', label: 'Users & Roles' }],
     });
   }
   if (isIt) {

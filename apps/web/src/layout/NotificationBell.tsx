@@ -4,6 +4,12 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { StatusChip } from '../ess/components/StatusChip';
 import {
+  ADMIN_ROLES,
+  defaultHomePath,
+  isEssExcluded,
+  userHasAnyRole,
+} from '../workspace/roleCatalog';
+import {
   REQUEST_STATUS_LABELS,
   fetchAssetRequests,
   fetchMyAssetApprovals,
@@ -60,15 +66,27 @@ async function loadLookup(isAssetDesk: boolean): Promise<Lookup> {
 }
 
 /** Old IT notifications link to the queue; open the exact request when we know it. */
-function targetFor(item: NotificationDto, request: AssetRequest | undefined) {
+function targetFor(
+  item: NotificationDto,
+  request: AssetRequest | undefined,
+  notificationsHome: string,
+) {
   if (request && item.href === '/it/requests') return `/it/requests?request=${request.id}`;
-  return item.href || '/ess/notifications';
+  if (item.href?.startsWith('/ess') && notificationsHome !== '/ess/notifications') {
+    return notificationsHome;
+  }
+  return item.href || notificationsHome;
 }
 
 export function NotificationBell() {
   const { user, can } = useAuth();
   const navigate = useNavigate();
   const isAssetDesk = can('assets.manage');
+  const notificationsHome = userHasAnyRole(user?.roles, ADMIN_ROLES)
+    ? '/admin/notifications'
+    : isEssExcluded(user?.roles)
+      ? defaultHomePath(user?.roles)
+      : '/ess/notifications';
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [items, setItems] = useState<NotificationDto[] | null>(null);
@@ -134,7 +152,7 @@ export function NotificationBell() {
       setUnread((count) => Math.max(0, count - 1));
       void markNotificationRead(item.id).catch(refreshCount);
     }
-    navigate(targetFor(item, request));
+    navigate(targetFor(item, request, notificationsHome));
   }
 
   function markAll() {
@@ -200,7 +218,7 @@ export function NotificationBell() {
             ) : null}
           </div>
 
-          <Link to="/ess/notifications" className="notif-bell-foot" onClick={() => setOpen(false)}>
+          <Link to={notificationsHome} className="notif-bell-foot" onClick={() => setOpen(false)}>
             View all notifications
           </Link>
         </div>

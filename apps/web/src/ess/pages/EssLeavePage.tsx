@@ -18,11 +18,21 @@ import {
   leaveHalfLabel,
   withdrawLeaveRequest,
   type LeaveBalanceDto,
+  type LeaveCycleDto,
   type LeaveRequestDto,
+  type LeaveTypeDto,
 } from '../../workspace/leaveApi';
 import { StatusChip } from '../components/StatusChip';
 import { localToday } from '../mock/EssDataContext';
-import { ensureChristmas, workingDaysBetween } from '../mock/essMock';
+import { workingDaysBetween } from '../mock/essMock';
+
+function shiftIso(iso: string, days: number) {
+  const date = new Date(`${iso}T12:00:00`);
+  date.setDate(date.getDate() + days);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
 
 type Section = 'apply' | 'requests' | 'balances' | 'calendar';
 
@@ -73,7 +83,9 @@ export function EssLeavePage() {
   const [balances, setBalances] = useState<LeaveBalanceDto[]>([]);
   const [requests, setRequests] = useState<LeaveRequestDto[]>([]);
   const [holidays, setHolidays] = useState<Array<{ date: string; name: string }>>([]);
-  const [typeCode, setTypeCode] = useState('CL');
+  const [types, setTypes] = useState<LeaveTypeDto[]>([]);
+  const [cycle, setCycle] = useState<LeaveCycleDto | null>(null);
+  const [typeCode, setTypeCode] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [fromHalfStart, setFromHalfStart] = useState(false);
@@ -85,7 +97,7 @@ export function EssLeavePage() {
   const [submitting, setSubmitting] = useState(false);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [requestTab, setRequestTab] = useState<'Pending' | 'Approved' | 'Withdrawn' | 'Rejected'>(
+  const [requestTab, setRequestTab] = useState<'Pending' | 'Approved' | 'Withdrawn' | 'Rejected' | 'Cancelled'>(
     'Pending',
   );
   const sameDay = Boolean(startDate) && (!endDate || startDate === endDate);
@@ -110,10 +122,12 @@ export function EssLeavePage() {
       .then((data) => {
         setBalances(data.balances);
         setRequests(data.requests);
-        setHolidays(ensureChristmas(data.holidays));
+        setHolidays(data.holidays);
+        setTypes(data.types);
+        setCycle(data.cycle);
         setTypeCode((current) => {
-          if (current && data.balances.some((item) => item.code === current)) return current;
-          return data.balances[0]?.code ?? 'CL';
+          if (current && data.types.some((item) => item.code === current)) return current;
+          return data.types[0]?.code ?? '';
         });
         setError(null);
       })
@@ -125,25 +139,37 @@ export function EssLeavePage() {
     load();
   }, []);
 
+  const selectedType = types.find((type) => type.code === typeCode);
   const previewDays = useMemo(() => {
     if (!startDate || !endDate) return 0;
-    return workingDaysBetween(startDate, endDate, holidays, fromIsHalf, toIsHalf, typeCode === 'EL');
-  }, [startDate, endDate, holidays, fromIsHalf, toIsHalf, typeCode]);
+    return workingDaysBetween(
+      startDate,
+      endDate,
+      holidays,
+      fromIsHalf,
+      toIsHalf,
+      Boolean(selectedType?.sandwichRule),
+    );
+  }, [startDate, endDate, holidays, fromIsHalf, toIsHalf, selectedType?.sandwichRule]);
 
   const selectedBalance = balances.find((balance) => balance.code === typeCode);
-  const casual = balances.find((balance) => balance.code === 'CL');
-  const earned = balances.find((balance) => balance.code === 'EL');
+  const countedBalances = balances.filter((balance) => balance.usesBalance !== false);
+  const featured = countedBalances.slice(0, 2);
   const pending = requests.filter((request) => request.status === 'Pending');
-  const uncapped = selectedBalance?.code === 'LOP';
+  const uncapped = selectedType ? !selectedType.usesBalance : false;
   const balanceAfter =
     !selectedBalance || uncapped ? null : Math.max(0, selectedBalance.available - previewDays);
   const today = localToday();
+  const earliestStart =
+    selectedType && selectedType.pastDays !== null ? shiftIso(today, -selectedType.pastDays) : undefined;
+  const latestStart =
+    selectedType && selectedType.futureDays !== null ? shiftIso(today, selectedType.futureDays) : undefined;
   const upcomingHolidays = holidays
     .filter((holiday) => holiday.date.slice(0, 10) >= today)
     .sort((a, b) => a.date.localeCompare(b.date));
   const nextHoliday = upcomingHolidays[0];
-  const totalAvailable = balances
-    .filter((item) => item.code !== 'LOP')
+  const totalAvailable = countedBalances
+    .filter((item) => item.isPaid !== false)
     .reduce((sum, item) => sum + item.available, 0);
 
   const months = useMemo(() => {
@@ -200,7 +226,7 @@ export function EssLeavePage() {
       const data = await withdrawLeaveRequest(id);
       setBalances(data.balances);
       setRequests(data.requests);
-      setHolidays(ensureChristmas(data.holidays));
+      setHolidays(data.holidays);
       showToast('Leave request withdrawn.');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not withdraw leave.');
@@ -225,18 +251,15 @@ export function EssLeavePage() {
           <article className="ess-leave-stat">
             <span className="ess-leave-stat-label">Available</span>
             <strong>{formatDays(totalAvailable)}</strong>
-            <span className="ess-muted">Across paid types</span>
+            <span className="ess-muted">{cycle ? `Leave year ${cycle.label}` : 'Across paid types'}</span>
           </article>
-          <article className="ess-leave-stat">
-            <span className="ess-leave-stat-label">Casual</span>
-            <strong>{formatDays(casual?.available ?? 0)}</strong>
-            <span className="ess-muted">of {formatDays(casual?.entitled ?? 0)} entitled</span>
-          </article>
-          <article className="ess-leave-stat">
-            <span className="ess-leave-stat-label">Earned</span>
-            <strong>{formatDays(earned?.available ?? 0)}</strong>
-            <span className="ess-muted">of {formatDays(earned?.entitled ?? 0)} entitled</span>
-          </article>
+          {featured.map((balance) => (
+            <article key={balance.code} className="ess-leave-stat">
+              <span className="ess-leave-stat-label">{balance.type}</span>
+              <strong>{formatDays(balance.available)}</strong>
+              <span className="ess-muted">of {formatDays(balance.entitled)} entitled</span>
+            </article>
+          ))}
           <article className="ess-leave-stat">
             <span className="ess-leave-stat-label">Pending</span>
             <strong>{pending.length}</strong>
@@ -307,23 +330,26 @@ export function EssLeavePage() {
             <fieldset className="ess-leave-types">
               <legend>Leave type</legend>
               <div className="ess-leave-type-grid" role="radiogroup" aria-label="Leave type">
-                {balances.map((balance) => {
-                  const selected = balance.code === typeCode;
+                {types.map((type) => {
+                  const selected = type.code === typeCode;
+                  const balance = balances.find((item) => item.code === type.code);
                   return (
                     <button
-                      key={balance.code}
+                      key={type.code}
                       type="button"
                       role="radio"
                       aria-checked={selected}
                       className={`ess-leave-type${selected ? ' is-selected' : ''}`}
-                      onClick={() => setTypeCode(balance.code)}
+                      onClick={() => setTypeCode(type.code)}
                     >
-                      <span className="ess-leave-type-code">{balance.code}</span>
-                      <strong>{balance.type}</strong>
+                      <span className="ess-leave-type-code">{type.code}</span>
+                      <strong>{type.name}</strong>
                       <span className="ess-muted">
-                        {balance.code === 'LOP'
-                          ? 'Unpaid'
-                          : `${formatDays(balance.available)} available`}
+                        {!type.usesBalance
+                          ? type.isPaid
+                            ? 'No limit'
+                            : 'Unpaid'
+                          : `${formatDays(balance?.available ?? 0)} available`}
                       </span>
                     </button>
                   );
@@ -337,7 +363,8 @@ export function EssLeavePage() {
                 <input
                   id="leave-start"
                   type="date"
-                  min={typeCode === 'SL' ? undefined : today}
+                  min={earliestStart}
+                  max={latestStart}
                   value={startDate}
                   onChange={(event) => {
                     const value = event.target.value;
@@ -360,7 +387,10 @@ export function EssLeavePage() {
               </div>
             </div>
 
-            <div className="ess-leave-dates">
+            {selectedType && !selectedType.allowHalfDay ? (
+              <p className="ess-muted">{selectedType.name} is taken in full days only.</p>
+            ) : null}
+            <div className="ess-leave-dates" hidden={Boolean(selectedType && !selectedType.allowHalfDay)}>
               <div>
                 <span className="ess-leave-half-label">From half day</span>
                 <div className="ess-leave-halfdays">
@@ -418,16 +448,35 @@ export function EssLeavePage() {
                 </div>
               </div>
             </div>
-            <p className="ess-muted">
-              {sameDay
-                ? 'On one day, choose Half Day Start or Half Day End on From.'
-                : 'From and To each have their own Half Day Start and Half Day End. Pick one half per date.'}
-            </p>
+            {selectedType && !selectedType.allowHalfDay ? null : (
+              <p className="ess-muted">
+                {sameDay
+                  ? 'On one day, choose Half Day Start or Half Day End on From.'
+                  : 'From and To each have their own Half Day Start and Half Day End. Pick one half per date.'}
+              </p>
+            )}
+            {selectedType && (selectedType.minNoticeDays > 0 || selectedType.maxConsecutiveDays) ? (
+              <p className="ess-muted">
+                {[
+                  selectedType.minNoticeDays > 0
+                    ? `Apply at least ${selectedType.minNoticeDays} day(s) ahead.`
+                    : '',
+                  selectedType.maxConsecutiveDays
+                    ? `Longest stretch is ${selectedType.maxConsecutiveDays} day(s).`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              </p>
+            ) : null}
 
             <div className="ess-field">
-              <label htmlFor="leave-reason">Reason (optional)</label>
+              <label htmlFor="leave-reason">
+                {selectedType?.requiresReason ? 'Reason' : 'Reason (optional)'}
+              </label>
               <textarea
                 id="leave-reason"
+                required={Boolean(selectedType?.requiresReason)}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 placeholder="Briefly explain why you need this leave"
@@ -436,7 +485,7 @@ export function EssLeavePage() {
             </div>
 
             <div className="ess-leave-form-actions">
-              <button type="submit" className="ess-btn ess-btn-primary" disabled={submitting || !startDate}>
+              <button type="submit" className="ess-btn ess-btn-primary" disabled={submitting || !startDate || !typeCode}>
                 {submitting ? 'Submitting…' : 'Submit request'}
               </button>
               <button
@@ -464,7 +513,7 @@ export function EssLeavePage() {
             </div>
             <div className="ess-leave-summary-stat">
               <span>Type</span>
-              <strong>{selectedBalance?.type ?? '—'}</strong>
+              <strong>{selectedType?.name ?? '—'}</strong>
             </div>
             <div className="ess-leave-summary-stat">
               <span>Dates</span>
@@ -479,7 +528,7 @@ export function EssLeavePage() {
               <strong>
                 {balanceAfter == null
                   ? uncapped
-                    ? 'N/A (LOP)'
+                    ? 'No balance kept'
                     : '—'
                   : `${formatDays(balanceAfter)} left`}
               </strong>
@@ -527,7 +576,7 @@ export function EssLeavePage() {
           ) : (
             <>
               <div className="ess-tabs" role="tablist" aria-label="Request status">
-                {(['Pending', 'Approved', 'Withdrawn', 'Rejected'] as const).map((tab) => (
+                {(['Pending', 'Approved', 'Withdrawn', 'Rejected', 'Cancelled'] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -556,7 +605,8 @@ export function EssLeavePage() {
 
       {section === 'balances' && loaded ? (
         <section className="ess-leave-balances">
-          {balances.map((balance) => (
+          {cycle ? <p className="ess-muted">Leave year {cycle.label}. Days still available update as leave is approved.</p> : null}
+          {countedBalances.map((balance) => (
             <article key={balance.code} className="ess-panel ess-leave-balance-card">
               <header>
                 <span className="ess-leave-type-code">{balance.code}</span>
@@ -657,6 +707,12 @@ function RequestList({
             {leaveHalfLabel(request) ? ` · ${leaveHalfLabel(request)}` : ''}
             {request.reason ? ` · ${request.reason}` : ''}
           </p>
+          {request.status === 'Cancelled' && request.cancelReason ? (
+            <p className="ess-leave-decision">
+              <CheckCircle2 size={14} aria-hidden />
+              Cancelled by HR: {request.cancelReason}
+            </p>
+          ) : null}
           {request.decisionNote ? (
             <p className="ess-leave-decision">
               <CheckCircle2 size={14} aria-hidden />

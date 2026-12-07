@@ -1,17 +1,44 @@
 import { apiFetch } from '../lib/api';
 
 export type LeaveBalanceDto = {
+  leaveTypeId?: string;
   code: string;
   type: string;
+  /** False for leave with no day limit, such as loss of pay. */
+  usesBalance?: boolean;
+  isPaid?: boolean;
   entitled: number;
   used: number;
   pending: number;
   available: number;
 };
 
+/** A leave type and the rules the employee form checks before sending. */
+export type LeaveTypeDto = {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  active: boolean;
+  isPaid: boolean;
+  usesBalance: boolean;
+  allowHalfDay: boolean;
+  /** null = unlimited, 0 = no back-dating. */
+  pastDays: number | null;
+  /** null = unlimited, 0 = no future dates. */
+  futureDays: number | null;
+  sandwichRule: boolean;
+  minNoticeDays: number;
+  maxConsecutiveDays: number | null;
+  requiresReason: boolean;
+};
+
+export type LeaveCycleDto = { start: string; end: string; label: string; startMonth: number };
+
 export type LeaveRequestDto = {
   id: string;
   employeeId: string;
+  leaveTypeId?: string;
   code: string;
   type: string;
   typeCode: string;
@@ -28,6 +55,8 @@ export type LeaveRequestDto = {
   status: string;
   decisionNote: string;
   decidedAt: string | null;
+  cancelledAt?: string | null;
+  cancelReason?: string;
   submittedAt: string;
   person?: { id: string; name: string; photo: string; employeeCode: string } | null;
 };
@@ -36,18 +65,9 @@ export type MyLeave = {
   balances: LeaveBalanceDto[];
   requests: LeaveRequestDto[];
   holidays: Array<{ date: string; name: string }>;
+  types: LeaveTypeDto[];
+  cycle: LeaveCycleDto;
 };
-
-/** Shown when the signed-in user has no balance rows yet, so Apply still lists types. */
-export const LEAVE_TYPE_CATALOG: LeaveBalanceDto[] = [
-  { code: 'CL', type: 'Casual Leave', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'SL', type: 'Sick Leave', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'EL', type: 'Earned Leave or Planned Leave', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'CO', type: 'Comp-off', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'WFH', type: 'Work From Home', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'OBH', type: 'Optional - Birthday Holiday', entitled: 0, used: 0, pending: 0, available: 0 },
-  { code: 'LOP', type: 'Loss of Pay', entitled: 0, used: 0, pending: 0, available: 0 },
-];
 
 export function fetchMyLeave() {
   return apiFetch<MyLeave>('/api/v1/leave/me');
@@ -108,29 +128,6 @@ export function withdrawLeaveRequest(id: string) {
 
 export function fetchTeamLeave() {
   return apiFetch<{ requests: LeaveRequestDto[] }>('/api/v1/leave/team');
-}
-
-export function fetchCompanyLeave() {
-  return apiFetch<{ requests: LeaveRequestDto[] }>('/api/v1/leave/company');
-}
-
-export function applyLeaveForEmployee(input: {
-  employeeId: string;
-  code: string;
-  fromDate: string;
-  toDate: string;
-  halfDayStart?: boolean;
-  halfDayEnd?: boolean;
-  fromHalfStart?: boolean;
-  fromHalfEnd?: boolean;
-  toHalfStart?: boolean;
-  toHalfEnd?: boolean;
-  reason: string;
-}) {
-  return apiFetch<LeaveRequestDto>('/api/v1/leave/company/requests', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
 }
 
 export function leaveDecisionToast(status: string) {

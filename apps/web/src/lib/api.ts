@@ -14,10 +14,24 @@ function resolveApiBase() {
   return '';
 }
 
-function toApiUrl(path: string) {
+export function toApiUrl(path: string) {
   if (/^https?:\/\//i.test(path)) return path;
   const base = resolveApiBase();
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
+/** Resolve API-hosted asset paths (uploads) for <img src>. */
+export function assetUrl(path: string) {
+  if (!path) return '';
+  if (
+    path.startsWith('data:') ||
+    path.startsWith('blob:') ||
+    /^https?:\/\//i.test(path) ||
+    !path.startsWith('/api/')
+  ) {
+    return path;
+  }
+  return toApiUrl(path);
 }
 
 export type Tokens = {

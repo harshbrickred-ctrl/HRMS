@@ -2,6 +2,7 @@ import {
   ADMIN_ROLES,
   FINANCE_ROLES,
   HR_ROLES,
+  isEssExcluded,
   LEADERSHIP_ROLES,
   MANAGER_ROLES,
   userHasAnyRole,
@@ -65,6 +66,12 @@ export type NavSectionId =
   | 'hr-people'
   | 'hr-time'
   | 'hr-programs'
+  | 'admin-insight'
+  | 'admin-workforce'
+  | 'admin-time'
+  | 'admin-payroll'
+  | 'admin-programs'
+  | 'admin-assets'
   | 'admin-access'
   | 'admin-platform'
   | 'leadership'
@@ -77,7 +84,10 @@ export type NavSection = {
   id: NavSectionId;
   label: string;
   emphasis: NavEmphasis;
-  /** Empty = always visible for authenticated users */
+  /**
+   * Empty = ESS / "Me" sections for employee personas.
+   * Hidden for Admin and Leadership (org-governance; see `isEssExcluded`).
+   */
   roles: string[];
   items: NavItem[];
 };
@@ -213,7 +223,7 @@ const NAV_SECTIONS: NavSection[] = [
     emphasis: 'clear',
     roles: [...HR_ROLES],
     items: [
-      { to: '/hr/leave', label: 'Leave Admin', icon: 'leaveAdmin' },
+      { to: '/hr/leave', label: 'Leave', icon: 'leaveAdmin' },
       {
         to: '/hr/attendance',
         label: 'Attendance Admin',
@@ -248,15 +258,72 @@ const NAV_SECTIONS: NavSection[] = [
       { to: '/exec/reports', label: 'Cost reports', icon: 'reports' },
     ],
   },
+  // Admin portal: every item is an /admin route owned by the admin role.
+  {
+    id: 'admin-insight',
+    label: 'Overview',
+    emphasis: 'clear',
+    roles: [...ADMIN_ROLES],
+    items: [
+      { to: '/admin', label: 'Overview', icon: 'overview', end: true },
+      { to: '/admin/reports', label: 'Reports', icon: 'reports' },
+      { to: '/admin/workflows', label: 'Workflows', icon: 'workflows' },
+    ],
+  },
+  {
+    id: 'admin-workforce',
+    label: 'Workforce',
+    emphasis: 'clear',
+    roles: [...ADMIN_ROLES],
+    items: [
+      { to: '/admin/employees', label: 'Employees', icon: 'employees' },
+      { to: '/admin/organization', label: 'Organization', icon: 'organization' },
+      { to: '/admin/directory', label: 'Directory', icon: 'teamDirectory' },
+    ],
+  },
+  {
+    id: 'admin-time',
+    label: 'Time',
+    emphasis: 'clear',
+    roles: [...ADMIN_ROLES],
+    items: [
+      { to: '/admin/leave', label: 'Leave', icon: 'leaveAdmin' },
+      { to: '/admin/attendance', label: 'Attendance', icon: 'attendanceAdmin' },
+    ],
+  },
+  {
+    id: 'admin-payroll',
+    label: 'Payroll',
+    emphasis: 'clear',
+    roles: [...ADMIN_ROLES],
+    items: [
+      { to: '/admin/payroll', label: 'Payroll', icon: 'salary', end: true },
+      { to: '/admin/payroll/payout', label: 'Payout', icon: 'salary' },
+    ],
+  },
+  {
+    id: 'admin-programs',
+    label: 'Programs',
+    emphasis: 'clear',
+    roles: [...ADMIN_ROLES],
+    items: [
+      { to: '/admin/documents', label: 'Documents', icon: 'hrDocuments' },
+      { to: '/admin/alumni', label: 'Alumni', icon: 'people' },
+    ],
+  },
+  {
+    id: 'admin-assets',
+    label: 'Assets',
+    emphasis: 'clear',
+    roles: [...ADMIN_ROLES],
+    items: [{ to: '/admin/assets', label: 'Assets', icon: 'assets' }],
+  },
   {
     id: 'admin-access',
     label: 'Access',
     emphasis: 'clear',
     roles: [...ADMIN_ROLES],
     items: [
-      { to: '/admin', label: 'Overview', icon: 'overview', end: true },
-      { to: '/admin/employees', label: 'Employees', icon: 'employees' },
-      { to: '/admin/leave', label: 'Leave approvals', icon: 'leaveAdmin' },
       { to: '/admin/roles', label: 'Users & Roles', icon: 'roles' },
       { to: '/admin/audit', label: 'Audit log', icon: 'audit' },
     ],
@@ -267,23 +334,17 @@ const NAV_SECTIONS: NavSection[] = [
     emphasis: 'clear',
     roles: [...ADMIN_ROLES],
     items: [
-      {
-        to: '/admin/notifications',
-        label: 'Notifications',
-        icon: 'adminNotifications',
-      },
+      { to: '/admin/notifications', label: 'Notifications', icon: 'adminNotifications' },
       { to: '/admin/settings', label: 'System settings', icon: 'settings' },
       { to: '/admin/jobs', label: 'Jobs', icon: 'jobs' },
     ],
-  },
-  {
+  },  {
     id: 'it-assets',
     label: 'Assets',
     emphasis: 'clear',
     roles: ['IT_ADMIN', 'HR_HEAD'],
     items: [
-      { to: '/it/dashboard', label: 'Asset dashboard', icon: 'overview' },
-      { to: '/it/assets', label: 'Asset register', icon: 'assets' },
+      { to: '/it/assets', label: 'Asset register', icon: 'assets', end: true },
       { to: '/it/requests', label: 'Requests and approvals', icon: 'inbox' },
       { to: '/it/allocate', label: 'Issue and return', icon: 'employees' },
       { to: '/it/maintenance', label: 'Maintenance and warranty', icon: 'jobs' },
@@ -327,9 +388,11 @@ function canAccessSection(
   section: NavSection,
   userRoles: string[] | undefined,
 ): boolean {
-  if (section.roles.length === 0) return true;
-  // System admin sees the full sidebar.
-  if (userHasAnyRole(userRoles, ADMIN_ROLES)) return true;
+  // ESS / Me sections (empty roles) — employees only; Leadership excluded.
+  if (section.roles.length === 0) {
+    return !isEssExcluded(userRoles);
+  }
+  // Match RoleOutlet: only sections whose roles the user actually holds.
   return userHasAnyRole(userRoles, section.roles);
 }
 

@@ -46,15 +46,15 @@ One React app with a **single workspace shell** and **role-grouped navigation** 
 
 | Nav section | Route prefix | Roles that unlock it | Purpose |
 |-------------|--------------|----------------------|---------|
-| **Me** | `/ess` | Always (any authenticated user) | Self-service daily HR |
+| **Me** | `/ess` | Employee personas (not Admin / Leadership) | Self-service daily HR |
 | **Team** | `/manager` | MANAGER | Inbox + team visibility |
 | **HR** | `/hr` | HR_EXEC, HR_HEAD | Operate people processes |
-| **Admin** | `/admin` | IT_ADMIN, SECURITY_ADMIN | Identity, roles, system config, audit |
-| **Leadership** | `/exec` | LEADERSHIP_READ | Operational read dashboards |
+| **Admin** | `/admin` | SECURITY_ADMIN (`SYS`); IT may share some Admin routes | Identity, roles, system config, audit |
+| **Leadership** | `/exec` | LEADERSHIP_READ / EXEC | Operational read dashboards |
 
-**Fact:** A manager is an employee first. Extra responsibilities (Manager, HR, Admin, Leadership) **add sidebar sections** in the same shell — there is **no portal switcher** and no separate “manager app.”
+**Fact:** Managers, HR, IT, and Finance are employees first — extra responsibilities **add sidebar sections** in the same shell (no portal switcher). **Exception (D-041):** Admin and Leadership are org-governance personas: they do **not** see Me / ESS; they land on `/admin` or `/exec`.
 
-**Assumption:** Users with multiple roles see multiple sections at once; Home at `/ess` surfaces Me widgets plus role teasers (team inbox, HR/Admin jumps).
+**Assumption:** Multi-role employees see Me plus their role sections; Home at `/ess` surfaces Me widgets plus role teasers. Admin-primary accounts follow Admin rules even if EMP is also assigned.
 
 ### 2.1 Global chrome
 
@@ -120,18 +120,23 @@ Sidebar is composed of **grouped sections**. Only sections the user is authorize
 | Reports | P0 operational set |
 | Migration | CSV tools (permissioned) |
 
-### 3.4 Admin (IT_ADMIN / SECURITY_ADMIN)
+### 3.4 Admin (SECURITY_ADMIN / `SYS`)
+
+No Me / ESS. Default landing `/admin`. Sidebar is Access + Platform only (unless other roles are assigned).
 
 | Nav item | Notes |
 |----------|-------|
-| Overview | Identity / system health entry |
+| Overview | Org command center (workforce + governance + platform) |
+| Employees / Leave approvals | Org-scale people ops |
 | Users & Roles | |
 | Audit log | |
 | Notifications / Email health | |
 | System settings | SMTP, retention labels, feature flags |
 | Jobs | Reminder/escalation job status |
 
-### 3.5 Leadership (LEADERSHIP_READ)
+### 3.5 Leadership (LEADERSHIP_READ / `EXEC`)
+
+No Me / ESS. Default landing `/exec`.
 
 | Nav item | Notes |
 |----------|-------|
@@ -150,7 +155,7 @@ Sidebar is composed of **grouped sections**. Only sections the user is authorize
 2. **Quick actions** row: Apply Leave · Mark Attendance · Upload Doc · Notifications · Approvals (if Manager)  
 3. Cards: Leave balances (compact) · Pending requests · Unread notifications  
 4. If Manager: **Your team** teaser (inbox count, on leave today) linking to Team section  
-5. If HR/Admin/Leadership: **Your responsibilities** jump links  
+5. If HR (employee personas): **Your responsibilities** jump links — Admin/Leadership do not use this Home  
 
 **Rules**
 - No more than one primary CTA visually dominant (Apply Leave or Mark Attendance by time-of-day heuristic — **Assumption**).  
@@ -329,7 +334,9 @@ No playful copy on reject/exit flows.
 
 | Surface | Emp | Mgr | HR | Admin | Exec |
 |---------|-----|-----|----|-------|------|
-| Me Home (`/ess`) | ● | ● | ● | ● | ● |
+| Me Home (`/ess`) | ● | ● | ● | — | — |
+| Admin Overview (`/admin`) | — | — | — | ● | — |
+| Leadership Overview (`/exec`) | — | — | — | — | ● |
 | Team Inbox | — | ● | ○ view stuck | — | — |
 | HR Employees | — | team read | ● | — | read reports |
 | Audit | — | — | limited | ● | — |

@@ -34,9 +34,9 @@ A workflow is a multi-step handoff a person starts, continues, or finishes: appl
 | **MANAGER** | Me + Approvals + Team Time + Directory | Approve/reject leave and attendance corrections (Inbox, Team Leave, Team Attendance); own ESS |
 | **HR_EXEC** | Me + People + Time + Programs | Employees, org, leave balances, attendance admin (shifts, holidays, devices, override, lock, register), Document Center + payslip upload, Workflows queues |
 | **HR_HEAD** | Same as HR_EXEC **+ Assets** | All HR_EXEC actions plus full IT asset lifecycle |
-| **IT_ADMIN** | Me + Access/Platform + Assets | Users & Roles; Admin leave approvals; asset register / requests / allocate / maintenance / reports / tickets; device manage permission |
-| **SECURITY_ADMIN** | Me + Access/Platform | Users & Roles; Admin leave approvals; audit.read (Admin Audit UI still Static) |
-| **LEADERSHIP_READ** | Me + Leadership | Overview / Reports with live summary KPIs |
+| **IT_ADMIN** | Me + Assets (+ Admin Access/Platform when routed) | Asset register / requests / allocate / maintenance / reports / tickets; device manage permission |
+| **SECURITY_ADMIN** | Access/Platform only (no Me / ESS) | Lands on `/admin`; Users & Roles; Admin leave; audit.read (Audit UI still Static); `/ess/*` redirected away |
+| **LEADERSHIP_READ** | Leadership only (no Me / ESS) | Lands on `/exec`; Overview / Reports with live summary KPIs; `/ess/*` redirected away |
 | **FINANCE_READ** | Me only (no Finance section) | payslip.self + reports.read; no dedicated Finance screens |
 
 Seed users: [Credentials.md](../Credentials.md). `HR_HEAD`, `LEADERSHIP_READ`, and `FINANCE_READ` are in the role catalog; assign via `/admin/roles` for demos.
@@ -215,7 +215,7 @@ Password-reset email is Live. Decision emails for leave/attendance are **not** s
 
 | Path | Content |
 |------|---------|
-| `/admin` | Overview KPIs largely mock |
+| `/admin` | Org command center: live report summary KPIs + mock governance/platform panels |
 | `/admin/audit` | Mock audit list |
 | `/admin/notifications` | Mock mail health |
 | `/admin/settings` | Session-only toggles |
@@ -302,7 +302,7 @@ Password for all seeded users: `ChangeMe123!` (see [Credentials.md](../Credentia
 | `manager@peopleos.local` | Inbox leave/attendance decide for direct reports |
 | `hr@peopleos.local` | Employees, org, leave balances, attendance admin, documents, workflows |
 | `it@peopleos.local` | Asset register, allocate/return, tickets; Admin roles |
-| `admin@peopleos.local` | Users & Roles; Admin leave |
+| `admin@peopleos.local` | Org overview (`/admin`); Users & Roles; Admin leave (no ESS) |
 
 Assign `LEADERSHIP_READ` or `HR_HEAD` via `/admin/roles` to demo Leadership or HR+Assets.
 

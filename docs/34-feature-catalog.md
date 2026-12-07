@@ -27,7 +27,7 @@ Sources of truth for “who sees what”: [`apps/web/src/layout/appNav.ts`](../a
 | Forgot password (email OTP)                         | All              | Via Mailpit locally / SMTP on deploy |
 | Change password                                     | All              | Settings; revokes other sessions     |
 | Roles & permissions (RBAC)                          | Security / IT Admin | Assign/revoke roles on Users & Roles |
-| Unified shell (Me + role sections)                  | By role          | One app, role-based sidebar          |
+| Unified shell (Me + role sections)                  | By role          | One app; Me for employees; Admin/Leadership exclude ESS (D-041) |
 | Dark mode                                           | All              | Light / dark / system                |
 | Health check                                        | Ops              | `/api/v1/health`                     |
 
@@ -208,9 +208,9 @@ Not built: asset exit clearance (needs employee exit / F&F process).
 | **Manager**          | Me + Approvals (Overview, Inbox) + Team Leave / Team Attendance + Team Directory (directory still mock) |
 | **HR Executive**     | Me + People (Overview, Employees, Organization) + Leave Admin / Attendance Admin + Document Center / Workflows |
 | **HR Head**          | Same as HR Exec **plus** full Assets (same IT asset area) |
-| **IT Admin**         | Me + Access/Platform (Admin) + Assets |
-| **Security Admin**   | Me + Access/Platform; Users & Roles; Admin leave approvals |
-| **Leadership Read**  | Me + Leadership Overview / Reports (live KPIs) |
+| **IT Admin**         | Me + Assets (+ Admin routes when applicable) |
+| **Security Admin**   | Access/Platform only (no Me / ESS); lands on `/admin`; Users & Roles; Admin leave |
+| **Leadership Read**  | Leadership Overview / Reports only (no Me / ESS); lands on `/exec` |
 | **Finance Read**     | Role exists; **no Finance sidebar** — payslip.self + reports.read only |
 
 Seed logins (local): see [Credentials.md](../Credentials.md). Roles `HR_HEAD`, `LEADERSHIP_READ`, `FINANCE_READ` exist in the catalog; assign via Users & Roles for demos.

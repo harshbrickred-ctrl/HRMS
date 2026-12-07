@@ -253,11 +253,16 @@ export function HrDocumentsPage() {
   const loaded = detail?.id === employeeId;
 
   return (
-    <div className="hr-docs">
-      <p className="hr-docs-lead">
-        Keep each person’s files in a category. Upload a PDF, image, or Word document, then download
-        or remove it here.
-      </p>
+    <div className="hr-docs admin-page">
+      <header className="admin-page-head">
+        <div>
+          <h1>Document Center</h1>
+          <p className="admin-page-sub">
+            Keep each person’s files in a category. Upload a PDF, image, or Word document, then
+            download or remove it here.
+          </p>
+        </div>
+      </header>
       {error && !loaded ? (
         <p className="hr-docs-alert" role="alert">
           {error}

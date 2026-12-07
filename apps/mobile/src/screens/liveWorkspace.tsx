@@ -28,7 +28,6 @@ import {
   fetchHrEmployees,
   fetchHrOrg,
   personName,
-  updateHrLeaveBalances,
   deleteHrDocument,
   downloadHrDocument,
   uploadHrDocument,
@@ -57,9 +56,10 @@ import {
 import {
   applyLeaveForEmployee,
   decideLeaveRequest,
+  fetchMyLeave,
   fetchTeamLeave,
-  LEAVE_TYPE_CATALOG,
   type LeaveRequestDto,
+  type LeaveTypeDto,
 } from '@/lib/leaveApi';
 import { fetchReportSummary, fetchWorkflowQueues, type ReportSummary, type WorkflowQueue } from '@/lib/reportsApi';
 import { fetchEmployeePayslips, uploadEmployeePayslip, type PayslipDto } from '@/lib/payslipApi';
@@ -123,7 +123,7 @@ export function LiveManager({ page }: { page: string }) {
   }
 
   useEffect(() => {
-    if (hasRole('MGR') || hasRole('MANAGER') || hasRole('SYS') || hasRole('SECURITY_ADMIN')) load();
+    if (hasRole('MGR') || hasRole('MANAGER')) load();
     // month is stable for this session
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
@@ -131,9 +131,7 @@ export function LiveManager({ page }: { page: string }) {
   if (!user) return <Redirect href="/login" />;
   if (
     !hasRole('MGR') &&
-    !hasRole('MANAGER') &&
-    !hasRole('SYS') &&
-    !hasRole('SECURITY_ADMIN')
+    !hasRole('MANAGER')
   ) {
     return <Denied title="Manager" />;
   }
@@ -384,8 +382,6 @@ export function LiveHr({ page }: { page: string }) {
     !hasRole('HRH') &&
     !hasRole('HRBP') &&
     !hasRole('PAY') &&
-    !hasRole('SYS') &&
-    !hasRole('SECURITY_ADMIN') &&
     !hasRole('HR_EXEC') &&
     !hasRole('HR_HEAD')
   ) {
@@ -523,7 +519,8 @@ function HrLeave() {
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [applyCode, setApplyCode] = useState('CL');
+  const [leaveTypes, setLeaveTypes] = useState<LeaveTypeDto[]>([]);
+  const [applyCode, setApplyCode] = useState('');
   const [applyFrom, setApplyFrom] = useState('');
   const [applyTo, setApplyTo] = useState('');
   const [applyReason, setApplyReason] = useState('');
@@ -550,6 +547,12 @@ function HrLeave() {
   }
   useEffect(() => {
     load();
+    fetchMyLeave()
+      .then((data) => {
+        setLeaveTypes(data.types);
+        setApplyCode((current) => current || data.types[0]?.code || '');
+      })
+      .catch((err: unknown) => setError(messageOf(err)));
   }, []);
   const selected = employees.find((person) => person.id === selectedId);
 
@@ -568,7 +571,7 @@ function HrLeave() {
             label="Type"
             value={applyCode}
             onChange={setApplyCode}
-            options={LEAVE_TYPE_CATALOG.map((item) => ({ value: item.code, label: item.type }))}
+            options={leaveTypes.map((item) => ({ value: item.code, label: item.name }))}
           />
           <DateField label="From" value={applyFrom} onChange={setApplyFrom} />
           <DateField label="To" value={applyTo} onChange={setApplyTo} />
@@ -643,7 +646,7 @@ function HrLeave() {
       ) : null}
       <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>Balances</Text>
       <Text style={{ color: colors.textSecondary }}>
-        Adjust entitled days for one person at a time.
+        Balances follow leave policy and actual requests. Corrections are made from Leave Admin on the web.
       </Text>
       {error ? <Text style={{ color: brand.danger }}>{error}</Text> : null}
       {employees.map((person) => (
@@ -661,21 +664,6 @@ function HrLeave() {
           <Text style={{ color: colors.textSecondary }}>
             Entitled {balance.entitled} · Used {balance.used} · Pending {balance.pending}
           </Text>
-          <GhostButton
-            label="Add 1 entitled"
-            onPress={() => {
-              const balances = (selected.leaveBalances ?? []).map((item) => ({
-                code: item.code,
-                entitled: item.code === balance.code ? item.entitled + 1 : item.entitled,
-                used: item.used,
-                pending: item.pending,
-              }));
-              void updateHrLeaveBalances(selected.id, balances).then(() => {
-                load();
-                showToast('Leave balance updated.');
-              });
-            }}
-          />
         </Card>
       ))}
     </Screen>
@@ -1193,9 +1181,7 @@ export function LiveExec({ page }: { page: string }) {
     !hasRole('EXEC') &&
     !hasRole('LEADERSHIP_READ') &&
     !hasRole('FIN') &&
-    !hasRole('ACC') &&
-    !hasRole('SYS') &&
-    !hasRole('SECURITY_ADMIN')
+    !hasRole('ACC')
   ) {
     return <Denied title="Leadership" />;
   }

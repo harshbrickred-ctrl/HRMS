@@ -16,24 +16,19 @@ import {
 } from '@/components/ui';
 import { brand, useThemeColors } from '@/constants/theme';
 import { showToast } from '@/lib/toast';
-import { useAuth } from '@/lib/auth';
-import { LEAVE_OFFICER_CODES } from '@/lib/roleCatalog';
 import {
   applyLeaveRequest,
   leaveHalfLabel,
-  ensureChristmas,
   fetchMyLeave,
-  LEAVE_TYPE_CATALOG,
   withdrawLeaveRequest,
   workingDaysBetween,
   type LeaveBalanceDto,
   type LeaveRequestDto,
+  type LeaveTypeDto,
 } from '@/lib/leaveApi';
 
-const LEAVE_OFFICERS = [...LEAVE_OFFICER_CODES];
-
 type Section = 'apply' | 'requests' | 'balances' | 'calendar';
-type RequestTab = 'Pending' | 'Approved' | 'Withdrawn' | 'Rejected';
+type RequestTab = 'Pending' | 'Approved' | 'Withdrawn' | 'Rejected' | 'Cancelled';
 
 const SECTIONS: Array<[Section, string]> = [
   ['apply', 'Apply'],
@@ -47,6 +42,7 @@ const REQUEST_TABS: Array<[RequestTab, string]> = [
   ['Approved', 'Approved'],
   ['Withdrawn', 'Withdraw'],
   ['Rejected', 'Rejected'],
+  ['Cancelled', 'Cancelled'],
 ];
 
 function formatDate(iso: string) {
@@ -58,7 +54,28 @@ function formatDate(iso: string) {
 }
 
 function balanceLeft(balance: LeaveBalanceDto) {
-  return Math.max(0, balance.entitled - balance.used);
+  return Math.max(0, balance.available);
+}
+
+function shiftIso(iso: string, days: number) {
+  const date = new Date(`${iso}T12:00:00`);
+  date.setDate(date.getDate() + days);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function dateRuleCopy(type: LeaveTypeDto | undefined) {
+  if (!type) return 'Choose a leave type.';
+  const past =
+    type.pastDays === null ? 'any past date' : type.pastDays === 0 ? 'no past dates' : `up to ${type.pastDays} day(s) back`;
+  const future =
+    type.futureDays === null
+      ? 'any future date'
+      : type.futureDays === 0
+        ? 'no future dates'
+        : `up to ${type.futureDays} day(s) ahead`;
+  return `${type.name} allows ${past} and ${future}.`;
 }
 
 function todayIso() {
@@ -79,14 +96,17 @@ function leaveOutcome(status: string) {
   if (status === 'Approved') return 'Leave accepted';
   if (status === 'Rejected') return 'Leave not accepted';
   if (status === 'Withdrawn') return 'Withdrawn';
+  if (status === 'Cancelled') return 'Cancelled by HR';
   return 'Waiting for approval';
 }
 
 function leaveOutcomeDetail(request: LeaveRequestDto) {
   const days = request.days === 1 ? '1 day' : `${request.days} days`;
   if (request.status === 'Approved') {
-    if (request.code === 'LOP') return 'Loss of pay is not taken from a leave balance.';
-    return `${days} deducted from ${request.type}.`;
+    return `${days} approved for ${request.type}.`;
+  }
+  if (request.status === 'Cancelled') {
+    return request.cancelReason ? `Cancelled: ${request.cancelReason}` : 'The days went back to your balance.';
   }
   if (request.status === 'Rejected' || request.status === 'Withdrawn') {
     return `${request.type} balance was not deducted.`;
@@ -95,14 +115,14 @@ function leaveOutcomeDetail(request: LeaveRequestDto) {
 }
 
 export default function LeaveScreen() {
-  const { hasRole } = useAuth();
-  const canBackdateEarned = LEAVE_OFFICERS.some((role) => hasRole(role));
   const scheme = useColorScheme();
   const colors = useThemeColors(scheme);
   const params = useLocalSearchParams<{ section?: string }>();
   const [balances, setBalances] = useState<LeaveBalanceDto[]>([]);
   const [requests, setRequests] = useState<LeaveRequestDto[]>([]);
   const [holidays, setHolidays] = useState<Array<{ date: string; name: string }>>([]);
+  const [types, setTypes] = useState<LeaveTypeDto[]>([]);
+  const [cycleLabel, setCycleLabel] = useState('');
   const [section, setSection] = useState<Section>('apply');
   const [requestTab, setRequestTab] = useState<RequestTab>('Pending');
   const [typeCode, setTypeCode] = useState('');
@@ -120,8 +140,10 @@ export default function LeaveScreen() {
       .then((data) => {
         setBalances(data.balances);
         setRequests(data.requests);
-        setHolidays(ensureChristmas(data.holidays));
-        setTypeCode((current) => current || data.balances[0]?.code || 'CL');
+        setHolidays(data.holidays);
+        setTypes(data.types);
+        setCycleLabel(data.cycle.label);
+        setTypeCode((current) => current || data.types[0]?.code || '');
         setError(null);
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not load leave.'));
@@ -147,6 +169,7 @@ export default function LeaveScreen() {
   }, [params.section]);
 
   const sameDay = Boolean(startDate) && (!endDate || startDate === endDate);
+  const selectedType = types.find((type) => type.code === typeCode);
   const previewDays = useMemo(() => {
     if (!startDate || !endDate) return 0;
     return workingDaysBetween(
@@ -155,9 +178,9 @@ export default function LeaveScreen() {
       holidays.map((holiday) => holiday.date),
       fromHalfStart !== fromHalfEnd,
       !sameDay && toHalfStart !== toHalfEnd,
-      typeCode === 'EL',
+      Boolean(selectedType?.sandwichRule),
     );
-  }, [startDate, endDate, holidays, fromHalfStart, fromHalfEnd, toHalfStart, toHalfEnd, sameDay, typeCode]);
+  }, [startDate, endDate, holidays, fromHalfStart, fromHalfEnd, toHalfStart, toHalfEnd, sameDay, selectedType?.sandwichRule]);
 
   useEffect(() => {
     if (sameDay && (toHalfStart || toHalfEnd)) {
@@ -166,14 +189,16 @@ export default function LeaveScreen() {
     }
   }, [sameDay, toHalfStart, toHalfEnd]);
   const today = todayIso();
-  const plannedBlocked = !canBackdateEarned && startDate !== '' && startDate < today;
-  const sickBlocked =
-    (startDate !== '' && startDate > today) || (endDate !== '' && endDate > today);
-  const typeOptions = (balances.length > 0 ? balances : LEAVE_TYPE_CATALOG).filter(
-    (balance) => balance.code !== 'EL' || !plannedBlocked,
-  );
-  const casual = balances.find((balance) => balance.code === 'CL');
-  const earned = balances.find((balance) => balance.code === 'EL');
+  const earliestStart =
+    selectedType && selectedType.pastDays !== null ? shiftIso(today, -selectedType.pastDays) : null;
+  const latestStart =
+    selectedType && selectedType.futureDays !== null ? shiftIso(today, selectedType.futureDays) : null;
+  const dateBlocked =
+    (earliestStart !== null && startDate !== '' && startDate < earliestStart) ||
+    (latestStart !== null &&
+      ((startDate !== '' && startDate > latestStart) || (endDate !== '' && endDate > latestStart)));
+  const countedBalances = balances.filter((balance) => balance.usesBalance !== false);
+  const featured = countedBalances.slice(0, 2);
   const pending = requests.filter((request) => request.status === 'Pending');
   const visibleRequests = requests.filter((request) => request.status === requestTab);
   const upcomingHolidays = holidays
@@ -195,10 +220,6 @@ export default function LeaveScreen() {
     return [...groups.entries()];
   }, [upcomingHolidays]);
 
-  useEffect(() => {
-    if (plannedBlocked && typeCode === 'EL') setTypeCode('');
-  }, [plannedBlocked, typeCode]);
-
   async function onSubmit() {
     setError(null);
     if (!typeCode) {
@@ -209,12 +230,8 @@ export default function LeaveScreen() {
       setError('Choose a from and to date.');
       return;
     }
-    if (typeCode !== 'SL' && startDate < today) {
-      setError('Leave cannot be applied for a past date.');
-      return;
-    }
-    if (typeCode === 'SL' && (startDate > today || (endDate || startDate) > today)) {
-      setError('Sick leave cannot be applied for a future date.');
+    if (dateBlocked) {
+      setError(dateRuleCopy(selectedType));
       return;
     }
     try {
@@ -251,7 +268,7 @@ export default function LeaveScreen() {
       const data = await withdrawLeaveRequest(id);
       setBalances(data.balances);
       setRequests(data.requests);
-      setHolidays(ensureChristmas(data.holidays));
+      setHolidays(data.holidays);
       showToast('Leave request withdrawn.');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not withdraw leave.');
@@ -262,8 +279,7 @@ export default function LeaveScreen() {
     <Screen title="Leave">
       <Insights
         items={[
-          ['Casual leave left', casual ? balanceLeft(casual) : 0],
-          ['Earned leave left', earned ? balanceLeft(earned) : 0],
+          ...featured.map((balance): [string, number] => [`${balance.type} left`, balanceLeft(balance)]),
           ['Pending', pending.length],
         ]}
       />
@@ -284,22 +300,16 @@ export default function LeaveScreen() {
             onChange={setTypeCode}
             options={[
               { value: '', label: 'Select leave' },
-              ...typeOptions.map((balance) => ({
-                value: balance.code,
-                label: `${balance.type}${balances.length > 0 ? ` · ${balanceLeft(balance)} left` : ''}`,
-              })),
+              ...types.map((type) => {
+                const balance = balances.find((item) => item.code === type.code);
+                return {
+                  value: type.code,
+                  label: `${type.name}${type.usesBalance && balance ? ` · ${balanceLeft(balance)} left` : ''}`,
+                };
+              }),
             ]}
           />
-          {plannedBlocked ? (
-            <Text style={{ color: colors.textSecondary }}>
-              Planned leave can only be applied for today or a later date.
-            </Text>
-          ) : null}
-          {typeCode === 'SL' && sickBlocked ? (
-            <Text style={{ color: brand.danger }}>
-              Sick leave cannot be applied for a future date.
-            </Text>
-          ) : null}
+          {dateBlocked ? <Text style={{ color: brand.danger }}>{dateRuleCopy(selectedType)}</Text> : null}
           <DateField label="From" value={startDate} onChange={setStartDate} />
           <DateField label="To" value={endDate} onChange={setEndDate} />
           <Text style={{ color: colors.text, fontWeight: '700' }}>From half day</Text>
@@ -343,7 +353,7 @@ export default function LeaveScreen() {
               ? 'On one day, choose Half Day Start or Half Day End on From.'
               : 'From and To each have their own Half Day Start and Half Day End. Pick one half per date.'}
           </Text>
-          <Field label="Reason (optional)" value={reason} onChangeText={setReason} multiline />
+          <Field label={selectedType?.requiresReason ? 'Reason' : 'Reason (optional)'} value={reason} onChangeText={setReason} multiline />
           <Text style={{ color: colors.text, fontWeight: '700' }}>{chargeCopy(previewDays)}</Text>
           <PrimaryButton label="Submit request" onPress={() => void onSubmit()} />
         </Card>
@@ -379,7 +389,8 @@ export default function LeaveScreen() {
       {section === 'balances' ? (
         <Card>
           <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>Balances</Text>
-          {balances.map((balance) => (
+          {cycleLabel ? <Text style={{ color: colors.textSecondary }}>Leave year {cycleLabel}</Text> : null}
+          {countedBalances.map((balance) => (
             <Card key={balance.code}>
               <Text style={{ color: colors.text, fontWeight: '700' }}>
                 {balance.type} · {balanceLeft(balance)} left
