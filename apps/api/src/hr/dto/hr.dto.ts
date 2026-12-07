@@ -136,6 +136,11 @@ export class CreateEmployeeDto {
   @IsDateString()
   dateOfJoining?: string;
 
+  /** Legacy/alumni alias for dateOfJoining. */
+  @IsOptional()
+  @IsDateString()
+  joinedOn?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()

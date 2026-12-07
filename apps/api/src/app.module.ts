@@ -18,6 +18,7 @@ import { TaxModule } from './tax/tax.module';
 import { AssetsModule } from './assets/assets.module';
 import { AlumniModule } from './alumni/alumni.module';
 import { AppraisalsModule } from './appraisals/appraisals.module';
+import { AdminModule } from './admin/admin.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -40,6 +41,7 @@ import { HealthController } from './health.controller';
     AssetsModule,
     AlumniModule,
     AppraisalsModule,
+    AdminModule,
   ],
   controllers: [HealthController],
   providers: [

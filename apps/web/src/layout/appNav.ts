@@ -75,7 +75,7 @@ export type NavSectionId =
   | 'admin-access'
   | 'admin-platform'
   | 'leadership'
-  | 'management-appraisals';
+  | 'management-appraisals'
   | 'finance';
 
 export type NavEmphasis = 'subtle' | 'clear';

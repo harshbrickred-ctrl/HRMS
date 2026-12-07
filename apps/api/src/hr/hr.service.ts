@@ -114,8 +114,13 @@ function masterProfileData(
   if (mode === 'create' || dto.phone !== undefined) {
     data.phone = (dto.phone ?? '').trim();
   }
-  if (mode === 'create' || dto.dateOfJoining !== undefined) {
-    data.dateOfJoining = parseOptionalDate(dto.dateOfJoining ?? null);
+  if (
+    mode === 'create' ||
+    dto.dateOfJoining !== undefined ||
+    ('joinedOn' in dto && dto.joinedOn !== undefined)
+  ) {
+    const joinedOn = 'joinedOn' in dto ? dto.joinedOn : undefined;
+    data.dateOfJoining = parseOptionalDate(dto.dateOfJoining ?? joinedOn ?? null);
   }
   if (mode === 'create' || dto.probationDays !== undefined) {
     data.probationDays = dto.probationDays ?? null;

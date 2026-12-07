@@ -24,6 +24,10 @@ model Tenant {
   departments Department[]
   locations   Location[]
   teams       Team[]
+  grades      JobGrade[]
+  levels      JobLevel[]
+  designations DesignationMaster[]
+  employmentTypes EmploymentTypeMaster[]
   employees   Employee[]
   shifts               Shift[]
   shiftAssignments     ShiftAssignment[]
@@ -36,15 +40,15 @@ model Tenant {
   attendancePeriods    AttendancePeriod[]
   deviceOperationLogs  DeviceOperationLog[]
   leaveRequests        LeaveRequest[]
+  leaveTypes           LeaveType[]
+  leavePolicies        LeavePolicy[]
+  leaveSetting         LeaveSetting?
+  leaveLedger          LeaveLedger[]
   notifications        Notification[]
   helpdeskTickets      HelpdeskTicket[]
   payslips             Payslip[]
   salaryStructures     SalaryStructure[]
   salaryLines          SalaryLine[]
-  reimbursementClaims  ReimbursementClaim[]
-  taxDeclarations      TaxDeclaration[]
-  investmentProofs     InvestmentProof[]
-  taxRegimeChanges     TaxRegimeChangeRequest[]
   payrollMonths        PayrollMonth[]
   bankConnection       BankConnection?
   transferBatches      SalaryTransferBatch[]
@@ -56,6 +60,10 @@ model Tenant {
   assetStatusHistory   AssetStatusHistory[]
   assetRequests        AssetRequest[]
   assetMaintenance     AssetMaintenance[]
+  reimbursementClaims  ReimbursementClaim[]
+  taxDeclarations      TaxDeclaration[]
+  investmentProofs     InvestmentProof[]
+  taxRegimeChanges     TaxRegimeChangeRequest[]
   appraisalCycles      AppraisalCycle[]
   employeeAppraisals   EmployeeAppraisal[]
   appraisalImports     AppraisalImport[]
@@ -78,7 +86,6 @@ model User {
   passwordResets PasswordResetOtp[]
   employee       Employee?
   notifications  Notification[]
-  bulletins      Bulletin[]
   assetCategoriesCreated AssetCategory[] @relation("AssetCategoryCreatedBy")
   assetCategoriesUpdated AssetCategory[] @relation("AssetCategoryUpdatedBy")
   assetsCreated  Asset[]            @relation("AssetCreatedBy")
@@ -95,6 +102,7 @@ model User {
   assetRequestDecisions AssetRequestDecision[]
   assetMaintenanceCreated AssetMaintenance[] @relation("AssetMaintenanceCreatedBy")
   assetMaintenanceUpdated AssetMaintenance[] @relation("AssetMaintenanceUpdatedBy")
+  bulletins      Bulletin[]
   appraisalCyclesCreated AppraisalCycle[] @relation("AppraisalCycleCreatedBy")
   appraisalImportsCreated AppraisalImport[]
   appraisalReviews      AppraisalReview[]
@@ -238,6 +246,58 @@ model Team {
   @@index([managerId])
 }
 
+model JobGrade {
+  id        String     @id @default(cuid())
+  tenantId  String
+  name      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model JobLevel {
+  id        String     @id @default(cuid())
+  tenantId  String
+  name      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model DesignationMaster {
+  id        String     @id @default(cuid())
+  tenantId  String
+  name      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model EmploymentTypeMaster {
+  id        String     @id @default(cuid())
+  tenantId  String
+  name      String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees Employee[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
 model Employee {
   id           String             @id @default(cuid())
   tenantId     String
@@ -245,34 +305,40 @@ model Employee {
   employeeCode String
   firstName    String
   lastName     String
-  dateOfBirth  DateTime?          @db.Date
-  joinedOn     DateTime?          @db.Date
-  gender                 String             @default("")
-  aadhaarNumber          String             @default("")
-  mobileNumber           String             @default("")
-  emergencyContactName   String             @default("")
-  emergencyContactNumber String             @default("")
-  fatherName             String             @default("")
-  spouseName             String             @default("")
-  allowSelfFill          Boolean            @default(false)
-  project                String             @default("")
-  level                  String             @default("")
-  panNumber              String             @default("")
-  includePf              Boolean            @default(false)
-  pfNumber               String             @default("")
-  uanNumber              String             @default("")
-  pfExcessContribution   Int                @default(0)
-  includeEsi             Boolean            @default(false)
-  includeLwf             Boolean            @default(false)
   designation       String             @default("")
   photo             String             @default("")
+  dateOfBirth       DateTime?
+  gender            String             @default("")
+  phone             String             @default("")
+  dateOfJoining     DateTime?
+  probationDays     Int?
+  emergencyContactName  String         @default("")
+  emergencyContactPhone String         @default("")
+  fatherName        String             @default("")
+  spouseName        String             @default("")
+  aadhaarNumber     String             @default("")
+  employmentType    String             @default("")
+  panNumber         String             @default("")
+  pfIncluded        Boolean            @default(false)
+  pfNumber          String             @default("")
+  uanNumber         String             @default("")
+  pfExcessMode      String             @default("")
+  esiIncluded       Boolean            @default(false)
+  esiNumber         String             @default("")
+  lwfIncluded       Boolean            @default(false)
+  paymentType       String             @default("BANK_TRANSFER")
   bankName          String             @default("")
+  bankBranch        String             @default("")
   ifscCode          String             @default("")
   bankAccountNumber String             @default("")
   departmentId String?
   locationId   String?
   teamId       String?
   managerId    String?
+  gradeId      String?
+  levelId      String?
+  designationId String?
+  employmentTypeId String?
   createdAt    DateTime           @default(now())
   updatedAt    DateTime           @updatedAt
   tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -280,10 +346,15 @@ model Employee {
   department   Department?        @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   location     Location?          @relation(fields: [locationId], references: [id], onDelete: Restrict)
   team         Team?              @relation("TeamMembers", fields: [teamId], references: [id], onDelete: Restrict)
+  grade        JobGrade?          @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  level        JobLevel?          @relation(fields: [levelId], references: [id], onDelete: Restrict)
+  designationMaster DesignationMaster? @relation(fields: [designationId], references: [id], onDelete: Restrict)
+  employmentTypeMaster EmploymentTypeMaster? @relation(fields: [employmentTypeId], references: [id], onDelete: Restrict)
   manager      Employee?          @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
   reports      Employee[]         @relation("EmployeeManager")
   managedTeams Team[]             @relation("TeamManager")
   leaveBalances LeaveBalance[]
+  leaveLedger  LeaveLedger[]
   leaveRequests LeaveRequest[]  @relation("LeaveRequester")
   leaveApprovals LeaveRequest[] @relation("LeaveApprover")
   documents    EmployeeDocument[]
@@ -296,10 +367,6 @@ model Employee {
   payslips     Payslip[]
   salaryStructure SalaryStructure?
   salaryLines  SalaryLine[]
-  reimbursementClaims ReimbursementClaim[]
-  taxDeclarations TaxDeclaration[]
-  investmentProofs InvestmentProof[]
-  taxRegimeChanges TaxRegimeChangeRequest[]
   assetAssignments AssetAssignment[]
   assetTickets AssetTicket[]
   headOfDepartments Department[] @relation("DepartmentHead")
@@ -308,44 +375,148 @@ model Employee {
   assetRequestsToApproveAsHead AssetRequest[] @relation("AssetRequestHead")
   appraisals             EmployeeAppraisal[] @relation("AppraisalSubject")
   appraisalsAsManager    EmployeeAppraisal[] @relation("AppraisalManager")
-  insurances    EmployeeInsurance[]
+  reimbursementClaims ReimbursementClaim[]
+  taxDeclarations TaxDeclaration[]
+  investmentProofs InvestmentProof[]
+  taxRegimeChanges TaxRegimeChangeRequest[]
 
   @@unique([tenantId, employeeCode])
   @@index([tenantId])
   @@index([managerId])
+  @@index([gradeId])
+  @@index([levelId])
+  @@index([designationId])
+  @@index([employmentTypeId])
 }
 
-model EmployeeInsurance {
-  id            String   @id @default(cuid())
-  tenantId      String
-  employeeId    String
-  insuranceType String
-  name          String
-  relationship  String
-  provider      String
-  policyNo      String
-  sumAssured    Int
-  issueDate     DateTime @db.Date
-  expiryDate    DateTime @db.Date
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+enum LeaveAccrualMode {
+  UPFRONT
+  MONTHLY
+  QUARTERLY
+}
+
+enum LeaveLedgerKind {
+  OPENING
+  ACCRUAL
+  CARRY_FORWARD
+  LAPSE
+  ADJUSTMENT
+  ENCASH
+}
+
+model LeaveType {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  code               String
+  name               String
+  description        String   @default("")
+  active             Boolean  @default(true)
+  sortOrder          Int      @default(0)
+  isPaid             Boolean  @default(true)
+  usesBalance        Boolean  @default(true)
+  allowHalfDay       Boolean  @default(true)
+  /// Days in the past an employee may apply for. null = unlimited, 0 = no back-dating.
+  pastDays           Int?     @default(0)
+  /// Days ahead an employee may apply for. null = unlimited, 0 = no future dates.
+  futureDays         Int?
+  sandwichRule       Boolean  @default(false)
+  minNoticeDays      Int      @default(0)
+  maxConsecutiveDays Float?
+  requiresReason     Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requests           LeaveRequest[]
+  balances           LeaveBalance[]
+  rules              LeavePolicyRule[]
+  ledger             LeaveLedger[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model LeavePolicy {
+  id               String   @id @default(cuid())
+  tenantId         String
+  name             String
+  description      String   @default("")
+  active           Boolean  @default(true)
+  isDefault        Boolean  @default(false)
+  /// Optional filters. Plain ids (no foreign key) so removing a master never widens a policy.
+  gradeId          String?
+  levelId          String?
+  employmentTypeId String?
+  locationId       String?
+  departmentId     String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rules            LeavePolicyRule[]
 
   @@index([tenantId])
-  @@index([employeeId])
 }
 
-model LeaveBalance {
-  id         String   @id @default(cuid())
-  employeeId String
-  code       String
-  type       String
-  entitled   Float    @default(0)
-  used       Float    @default(0)
-  pending    Float    @default(0)
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+model LeavePolicyRule {
+  id              String             @id @default(cuid())
+  policyId        String
+  leaveTypeId     String
+  annualDays      Float              @default(0)
+  accrual         LeaveAccrualMode   @default(UPFRONT)
+  prorateJoiners  Boolean            @default(true)
+  /// Days carried into the next year. null = unlimited, 0 = none.
+  carryForwardCap Float?             @default(0)
+  maxBalance      Float?
+  policy          LeavePolicy        @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  leaveType       LeaveType          @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
 
-  @@unique([employeeId, code])
+  @@unique([policyId, leaveTypeId])
+}
+
+model LeaveSetting {
+  tenantId            String    @id
+  leaveYearStartMonth Int       @default(4)
+  lastAccrualAt       DateTime?
+  updatedAt           DateTime  @updatedAt
+  tenant              Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model LeaveLedger {
+  id           String          @id @default(cuid())
+  tenantId     String
+  employeeId   String
+  leaveTypeId  String
+  cycleStart   DateTime        @db.Date
+  kind         LeaveLedgerKind
+  days         Float
+  periodKey    String?
+  reason       String          @default("")
+  actorUserId  String?
+  createdAt    DateTime        @default(now())
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee     Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType    LeaveType       @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, leaveTypeId, kind, periodKey])
+  @@index([tenantId, employeeId, cycleStart])
+  @@index([tenantId, cycleStart])
+}
+
+/// Recalculated cache of the current leave year. Never edited by a person.
+model LeaveBalance {
+  id          String    @id @default(cuid())
+  employeeId  String
+  leaveTypeId String
+  cycleStart  DateTime  @db.Date
+  code        String
+  type        String
+  entitled    Float     @default(0)
+  used        Float     @default(0)
+  pending     Float     @default(0)
+  employee    Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType   LeaveType @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, leaveTypeId])
+  @@index([employeeId])
 }
 
 enum LeaveRequestStatus {
@@ -353,6 +524,7 @@ enum LeaveRequestStatus {
   Approved
   Rejected
   Withdrawn
+  Cancelled
 }
 
 model LeaveRequest {
@@ -375,12 +547,18 @@ model LeaveRequest {
   approverEmployeeId String?
   decisionNote       String             @default("")
   decidedAt          DateTime?
+  leaveTypeId        String
+  cancelledAt        DateTime?
+  cancelledById      String?
+  cancelReason       String             @default("")
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employee           Employee           @relation("LeaveRequester", fields: [employeeId], references: [id], onDelete: Cascade)
   approver           Employee?          @relation("LeaveApprover", fields: [approverEmployeeId], references: [id], onDelete: SetNull)
+  leaveType          LeaveType          @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
 
+  @@index([leaveTypeId])
   @@index([tenantId, employeeId, status])
   @@index([tenantId, approverEmployeeId, status])
   @@index([tenantId, fromDate, toDate])
@@ -554,6 +732,8 @@ model AppraisalImport {
   cycle       AppraisalCycle @relation(fields: [cycleId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, createdAt])
+}
+
 model Bulletin {
   id         String   @id @default(cuid())
   tenantId   String
@@ -568,6 +748,119 @@ model Bulletin {
   author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, noticeDate])
+}
+
+model TaxDeclaration {
+  id              String               @id @default(cuid())
+  tenantId        String
+  employeeId      String
+  fy              String
+  status          String               @default("draft")
+  rentPaidAnnual  Int                  @default(0)
+  isMetro         Boolean              @default(false)
+  decisionNote    String               @default("")
+  decidedAt       DateTime?
+  decidedById     String               @default("")
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee        Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  lines           TaxDeclarationLine[]
+
+  @@unique([tenantId, employeeId, fy])
+  @@index([tenantId, status])
+  @@index([employeeId])
+}
+
+model TaxDeclarationLine {
+  id             String         @id @default(cuid())
+  declarationId  String
+  section        String
+  label          String
+  amount         Int            @default(0)
+  declaration    TaxDeclaration @relation(fields: [declarationId], references: [id], onDelete: Cascade)
+
+  @@index([declarationId])
+}
+
+model InvestmentProof {
+  id          String   @id @default(cuid())
+  tenantId    String
+  employeeId  String
+  fy          String
+  section     String
+  label       String
+  amount      Int      @default(0)
+  fileName    String
+  fileType    String
+  file        Bytes
+  status      String   @default("pending")
+  decisionNote String  @default("")
+  decidedAt   DateTime?
+  decidedById String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([tenantId, employeeId, fy])
+}
+
+model TaxRegimeChangeRequest {
+  id           String    @id @default(cuid())
+  tenantId     String
+  employeeId   String
+  fromRegime   String
+  toRegime     String
+  reason       String    @default("")
+  status       String    @default("pending")
+  decisionNote String    @default("")
+  decidedAt    DateTime?
+  decidedById  String    @default("")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([employeeId])
+}
+
+model ReimbursementClaim {
+  id           String    @id @default(cuid())
+  tenantId     String
+  employeeId   String
+  expenseDate  String
+  days         Int
+  amount       Int
+  reason       String
+  receiptName  String
+  receiptType  String
+  receipt      Bytes
+  status       String    @default("pending")
+  salaryMonth  String    @default("")
+  decidedAt    DateTime?
+  decidedById  String    @default("")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@index([employeeId])
+}
+
+model RazorpayFundAccount {
+  id            String   @id
+  tenantId      String
+  employeeId    String
+  fingerprint   String
+  contactId     String
+  fundAccountId String
+  createdAt     DateTime @default(now())
+
+  @@unique([tenantId, employeeId, fingerprint], map: "RazorpayFundAccount_lookup")
 }
 
 enum HelpdeskTicketStatus {
@@ -655,83 +948,6 @@ model SalaryStructure {
   @@index([tenantId])
 }
 
-model TaxDeclaration {
-  id              String               @id @default(cuid())
-  tenantId        String
-  employeeId      String
-  fy              String
-  status          String               @default("draft")
-  rentPaidAnnual  Int                  @default(0)
-  isMetro         Boolean              @default(false)
-  decisionNote    String               @default("")
-  decidedAt       DateTime?
-  decidedById     String               @default("")
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
-  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee        Employee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  lines           TaxDeclarationLine[]
-
-  @@unique([tenantId, employeeId, fy])
-  @@index([tenantId, status])
-  @@index([employeeId])
-}
-
-model TaxDeclarationLine {
-  id             String         @id @default(cuid())
-  declarationId  String
-  section        String
-  label          String
-  amount         Int            @default(0)
-  declaration    TaxDeclaration @relation(fields: [declarationId], references: [id], onDelete: Cascade)
-
-  @@index([declarationId])
-}
-
-model InvestmentProof {
-  id          String   @id @default(cuid())
-  tenantId    String
-  employeeId  String
-  fy          String
-  section     String
-  label       String
-  amount      Int      @default(0)
-  fileName    String
-  fileType    String
-  file        Bytes
-  status      String   @default("pending")
-  decisionNote String  @default("")
-  decidedAt   DateTime?
-  decidedById String   @default("")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([tenantId, status])
-  @@index([tenantId, employeeId, fy])
-}
-
-model TaxRegimeChangeRequest {
-  id           String    @id @default(cuid())
-  tenantId     String
-  employeeId   String
-  fromRegime   String
-  toRegime     String
-  reason       String    @default("")
-  status       String    @default("pending")
-  decisionNote String    @default("")
-  decidedAt    DateTime?
-  decidedById  String    @default("")
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([tenantId, status])
-  @@index([employeeId])
-}
-
 model SalaryLine {
   id              String   @id @default(cuid())
   tenantId        String
@@ -788,30 +1004,6 @@ model SalaryLine {
 
   @@unique([tenantId, employeeId, month])
   @@index([tenantId, month])
-}
-
-model ReimbursementClaim {
-  id           String    @id @default(cuid())
-  tenantId     String
-  employeeId   String
-  expenseDate  String
-  days         Int
-  amount       Int
-  reason       String
-  receiptName  String
-  receiptType  String
-  receipt      Bytes
-  status       String    @default("pending")
-  salaryMonth  String    @default("")
-  decidedAt    DateTime?
-  decidedById  String    @default("")
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  employee     Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-
-  @@index([tenantId, status])
-  @@index([employeeId])
 }
 
 model PayrollMonth {
@@ -896,18 +1088,6 @@ model BankApiLog {
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, createdAt])
-}
-
-model RazorpayFundAccount {
-  id            String   @id
-  tenantId      String
-  employeeId    String
-  fingerprint   String
-  contactId     String
-  fundAccountId String
-  createdAt     DateTime @default(now())
-
-  @@unique([tenantId, employeeId, fingerprint], map: "RazorpayFundAccount_lookup")
 }
 
 model EmployeeDocument {

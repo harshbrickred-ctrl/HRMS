@@ -135,7 +135,7 @@ export class AdminPayrollController {
   @Post('lock')
   @Permissions('admin.payroll.manage')
   lock(@CurrentUser() user: AuthUser, @Body() dto: LockMonthDto) {
-    return this.salary.setLocked(user.tenantId, dto.month, dto.locked);
+    return this.salary.setLocked(user.tenantId, user, dto.month, dto.locked);
   }
 
   @Post('upload')
