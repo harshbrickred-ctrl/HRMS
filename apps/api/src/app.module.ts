@@ -12,6 +12,9 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { HelpdeskModule } from './helpdesk/helpdesk.module';
 import { ReportsModule } from './reports/reports.module';
 import { PayslipsModule } from './payslips/payslips.module';
+import { SalaryModule } from './salary/salary.module';
+import { ReimbursementModule } from './reimbursement/reimbursement.module';
+import { TaxModule } from './tax/tax.module';
 import { AssetsModule } from './assets/assets.module';
 import { AlumniModule } from './alumni/alumni.module';
 import { AppraisalsModule } from './appraisals/appraisals.module';
@@ -31,6 +34,9 @@ import { HealthController } from './health.controller';
     HelpdeskModule,
     ReportsModule,
     PayslipsModule,
+    SalaryModule,
+    ReimbursementModule,
+    TaxModule,
     AssetsModule,
     AlumniModule,
     AppraisalsModule,

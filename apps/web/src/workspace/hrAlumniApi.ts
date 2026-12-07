@@ -342,7 +342,7 @@ export const setApplicationStatus = (id: string, status: string, note: string) =
   apiFetch<{ id: string }>(`${BASE}/applications/${id}/status`, body('PATCH', { status, note }));
 export const startRehire = (applicationId: string, input: Record<string, string>) =>
   apiFetch<HrRehire>(`${BASE}/applications/${applicationId}/rehire`, body('POST', input));
-export const completeRehire = (id: string, input: { password: string; roleCodes: string[]; teamId?: string; managerId?: string }) =>
+export const completeRehire = (id: string, input: { password: string; roleCodes: string[]; teamId?: string; managerId?: string; dateOfBirth?: string; joinedOn?: string; gender?: string }) =>
   apiFetch<HrRehire>(`${BASE}/rehires/${id}/complete`, body('POST', input));
 export const cancelRehire = (id: string, note: string) => apiFetch<HrRehire>(`${BASE}/rehires/${id}/cancel`, body('POST', { note }));
 export const fetchHrReferrals = (status?: string) => apiFetch<HrReferral[]>(`${BASE}/referrals${query({ status })}`);

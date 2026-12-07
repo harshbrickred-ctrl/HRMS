@@ -563,6 +563,21 @@ export class CompleteRehireDto {
   @IsString({ each: true })
   roleCodes!: string[];
 
+  /** Override for the date of birth; otherwise copied from the previous employment. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  dateOfBirth?: string;
+
+  /** Override for the joining date; otherwise the rehire joining date is used. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  joinedOn?: string;
+
+  /** Override for gender; otherwise copied from the previous employment. */
+  @IsOptional()
+  @IsIn(['Male', 'Female', 'Others'])
+  gender?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(40)

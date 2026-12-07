@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { StatusChip } from '../ess/components/StatusChip';
+import { showToast } from '../ui/toast';
 import {
   FAULT_CATEGORIES,
   assetMessage,
@@ -46,6 +47,7 @@ export function ItAssetTicketsPage() {
     try {
       await updateAssetTicket(ticket.id, status, notes[ticket.id]);
       setNotes((current) => ({ ...current, [ticket.id]: '' }));
+      showToast('Ticket updated.');
       load();
     } catch (err: unknown) {
       setError(assetMessage(err));

@@ -22,12 +22,16 @@ import {
   AdjustLeaveDto,
   CreateEmployeeDto,
   CreateTeamDto,
+  InsuranceDto,
   NameDto,
   UpdateEmployeeDto,
   UpdateLeaveBalancesDto,
   UpdateTeamDto,
 } from './dto/hr.dto';
 import { HrService } from './hr.service';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { memoryStorage } = require('multer') as { memoryStorage: () => unknown };
 
 type UploadFile = {
   originalname: string;
@@ -132,6 +136,30 @@ export class HrController {
     return this.hr.updateEmployee(user.tenantId, user.userId, id, dto);
   }
 
+  @Post('employees/:id/insurance')
+  addInsurance(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: InsuranceDto) {
+    return this.hr.addInsurance(user.tenantId, id, dto);
+  }
+
+  @Patch('employees/:id/insurance/:policyId')
+  updateInsurance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('policyId') policyId: string,
+    @Body() dto: InsuranceDto,
+  ) {
+    return this.hr.updateInsurance(user.tenantId, id, policyId, dto);
+  }
+
+  @Delete('employees/:id/insurance/:policyId')
+  removeInsurance(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Param('policyId') policyId: string,
+  ) {
+    return this.hr.deleteInsurance(user.tenantId, id, policyId);
+  }
+
   @Put('employees/:id/leave-balances')
   updateLeave(
     @CurrentUser() user: AuthUser,
@@ -142,7 +170,9 @@ export class HrController {
   }
 
   @Post('employees/:id/documents')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  @UseInterceptors(
+    FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }),
+  )
   upload(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
@@ -188,6 +218,11 @@ export class HrSelfController {
   @Get('directory')
   directory(@CurrentUser() user: AuthUser) {
     return this.hr.directory(user.tenantId);
+  }
+
+  @Get('celebrations')
+  celebrations(@CurrentUser() user: AuthUser) {
+    return this.hr.celebrations(user.tenantId);
   }
 
   @Post('leave')

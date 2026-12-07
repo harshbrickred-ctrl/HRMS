@@ -31,6 +31,7 @@ import {
 } from './assetsApi';
 import { printAssetLabels } from './assetLabels';
 import { downloadSheet, downloadSheetSample, readSheet } from './assetSheet';
+import { showToast } from '../ui/toast';
 import './it-assets.css';
 
 const FILTER_KEYS = ['q', 'view', 'status', 'categoryId', 'locationId', 'departmentId'] as const;
@@ -160,6 +161,7 @@ export function ItAssetsPage() {
     try {
       const current = Object.fromEntries(FILTER_KEYS.map((key) => [key, params.get(key) ?? '']));
       downloadSheet(`asset-register-${todayIso()}.csv`, await fetchAssetSheet(current));
+      showToast('Asset register exported.');
     } catch (err: unknown) {
       setError(assetMessage(err));
     } finally {
