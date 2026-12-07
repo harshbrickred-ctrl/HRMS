@@ -17,6 +17,7 @@ import { ReimbursementModule } from './reimbursement/reimbursement.module';
 import { TaxModule } from './tax/tax.module';
 import { AssetsModule } from './assets/assets.module';
 import { AlumniModule } from './alumni/alumni.module';
+import { AppraisalsModule } from './appraisals/appraisals.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -38,6 +39,7 @@ import { HealthController } from './health.controller';
     TaxModule,
     AssetsModule,
     AlumniModule,
+    AppraisalsModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -33,6 +33,7 @@ async function bootstrapServer(): Promise<Express> {
 
   const expressApp = express();
   expressApp.use('/api/v1/iclock', express.text({ type: () => true, limit: '5mb' }));
+  expressApp.use(express.json({ limit: '7mb' }));
   expressApp.use('/api/v1/salary/payout/direct/webhook', express.raw({ type: () => true, limit: '1mb' }));
   const app = await NestFactory.create(
     AppModule,
