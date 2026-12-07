@@ -278,7 +278,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { to: '/admin/employees', label: 'Employees', icon: 'employees' },
       { to: '/admin/organization', label: 'Organization', icon: 'organization' },
-      { to: '/admin/directory', label: 'Directory', icon: 'teamDirectory' },
+      { to: '/admin/directory', label: 'Team Directory', icon: 'teamDirectory' },
     ],
   },
   {

@@ -1,23 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  createDepartment,
-  createJobMaster,
-  createLocation,
-  createTeam,
-  deleteDepartment,
-  deleteJobMaster,
-  deleteLocation,
-  fetchHrEmployees,
-  fetchHrOrg,
-  renameDepartment,
-  renameJobMaster,
-  renameLocation,
   type HrEmployee,
   type HrNamed,
   type HrOrg,
   type HrTeam,
 } from './hrApi';
+import { useWorkforceApi, useWorkforcePaths } from './workforceClient';
 import { showToast } from '../ui/toast';
 import './hr-org.css';
 
@@ -37,6 +26,21 @@ function peopleLabel(count: number) {
 }
 
 export function HrOrganizationPage() {
+  const {
+    fetchHrOrg,
+    fetchHrEmployees,
+    createDepartment,
+    renameDepartment,
+    deleteDepartment,
+    createLocation,
+    renameLocation,
+    deleteLocation,
+    createJobMaster,
+    renameJobMaster,
+    deleteJobMaster,
+    createTeam,
+  } = useWorkforceApi();
+  const paths = useWorkforcePaths();
   const [org, setOrg] = useState<HrOrg | null>(null);
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
   const [ready, setReady] = useState(false);
@@ -483,7 +487,7 @@ function DepartmentDetail({
             >
               {addingTeam ? 'Close' : 'Create team'}
             </button>
-            <Link className="ess-btn" to="/hr/directory">
+            <Link className="ess-btn" to={paths.directory}>
               Manage in Team Directory
             </Link>
           </div>

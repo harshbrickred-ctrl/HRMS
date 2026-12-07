@@ -2,15 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EmployeePhoto } from '../ess/components/EmployeePhoto';
 import {
-  deleteTeam,
-  fetchHrEmployees,
-  fetchHrOrg,
-  updateHrEmployee,
-  updateTeam,
   type HrEmployee,
   type HrNamed,
   type HrTeam,
 } from './hrApi';
+import { useWorkforceApi, useWorkforcePaths } from './workforceClient';
 import { showToast } from '../ui/toast';
 import './hr-team-directory.css';
 
@@ -27,6 +23,9 @@ function peopleLabel(count: number) {
 }
 
 export function HrTeamDirectoryPage() {
+  const { fetchHrOrg, fetchHrEmployees, updateHrEmployee, updateTeam, deleteTeam } =
+    useWorkforceApi();
+  const paths = useWorkforcePaths();
   const [departments, setDepartments] = useState<HrNamed[]>([]);
   const [teams, setTeams] = useState<HrTeam[]>([]);
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
@@ -153,7 +152,7 @@ export function HrTeamDirectoryPage() {
             details here. Create teams in Organization.
           </p>
         </div>
-        <Link className="ess-btn" to="/hr/organization">
+        <Link className="ess-btn" to={paths.organization}>
           Create team in Organization
         </Link>
       </div>

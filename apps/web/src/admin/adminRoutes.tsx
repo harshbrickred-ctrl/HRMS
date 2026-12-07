@@ -1,7 +1,14 @@
+import type { ReactNode } from 'react';
 import { Outlet, Route } from 'react-router-dom';
 import { ProtectedRoute } from '../auth/ProtectedRoute';
 import { AdminRolesPage } from '../pages/AdminRolesPage';
 import { ADMIN_ROLES } from '../workspace/roleCatalog';
+import {
+  HrEmployeesPage,
+  HrOrganizationPage,
+  HrTeamDirectoryPage,
+} from '../workspace/HrPages';
+import { AdminWorkforceProvider } from '../workspace/workforceClient';
 import { AdminAlumniPage } from './alumni/AdminAlumniPage';
 import { AdminAssetsPage } from './assets/AdminAssetsPage';
 import { AdminAttendancePage } from './attendance/AdminAttendancePage';
@@ -13,9 +20,6 @@ import { AdminReportsPage, AdminWorkflowsPage } from './insight/AdminReportsPage
 import { AdminPayoutPage } from './payroll/AdminPayoutPage';
 import { AdminPayrollPage } from './payroll/AdminPayrollPage';
 import { AdminJobsPage, AdminNotificationsPage, AdminSettingsPage } from './platform/PlatformPages';
-import { AdminDirectoryPage } from './workforce/AdminDirectoryPage';
-import { AdminEmployeesPage } from './workforce/AdminEmployeesPage';
-import { AdminOrganizationPage } from './workforce/AdminOrganizationPage';
 
 function AdminOutlet() {
   return (
@@ -25,8 +29,16 @@ function AdminOutlet() {
   );
 }
 
-function Guard({ permission, children }: { permission: string; children: React.ReactNode }) {
+function Guard({ permission, children }: { permission: string; children: ReactNode }) {
   return <ProtectedRoute permission={permission}>{children}</ProtectedRoute>;
+}
+
+function WorkforcePage({ children }: { children: ReactNode }) {
+  return (
+    <Guard permission="admin.workforce.manage">
+      <AdminWorkforceProvider>{children}</AdminWorkforceProvider>
+    </Guard>
+  );
 }
 
 /**
@@ -38,9 +50,9 @@ export function adminRoutes() {
     <Route path="/admin" element={<AdminOutlet />}>
       <Route index element={<AdminOverviewPage />} />
 
-      <Route path="employees" element={<Guard permission="admin.workforce.manage"><AdminEmployeesPage /></Guard>} />
-      <Route path="organization" element={<Guard permission="admin.workforce.manage"><AdminOrganizationPage /></Guard>} />
-      <Route path="directory" element={<Guard permission="admin.workforce.manage"><AdminDirectoryPage /></Guard>} />
+      <Route path="employees" element={<WorkforcePage><HrEmployeesPage /></WorkforcePage>} />
+      <Route path="organization" element={<WorkforcePage><HrOrganizationPage /></WorkforcePage>} />
+      <Route path="directory" element={<WorkforcePage><HrTeamDirectoryPage /></WorkforcePage>} />
 
       <Route path="leave" element={<Guard permission="admin.leave.manage"><LeaveAdminPage /></Guard>} />
       <Route path="attendance" element={<Guard permission="admin.attendance.manage"><AdminAttendancePage /></Guard>} />

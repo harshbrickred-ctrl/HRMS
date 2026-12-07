@@ -7,19 +7,12 @@ import {
   rolesSeniorToActor,
 } from './roleCatalog';
 import {
-  createHrEmployee,
-  createHrEmployeesBulk,
-  fetchHrEmployees,
-  fetchHrOrg,
-  fetchHrRoles,
-  updateHrEmployee,
-  clearHrPhoto,
-  uploadHrPhoto,
   type HrEmployee,
   type HrEmployeeCreateInput,
   type HrOrg,
   type HrRole,
 } from './hrApi';
+import { useWorkforceApi } from './workforceClient';
 import { showToast } from '../ui/toast';
 import './hr-master.css';
 
@@ -430,6 +423,16 @@ function statutoryError(form: Draft) {
 
 export function HrEmployeesPage() {
   const { user } = useAuth();
+  const {
+    fetchHrOrg,
+    fetchHrRoles,
+    fetchHrEmployees,
+    createHrEmployee,
+    createHrEmployeesBulk,
+    updateHrEmployee,
+    uploadHrPhoto,
+    clearHrPhoto,
+  } = useWorkforceApi();
   const [org, setOrg] = useState<HrOrg | null>(null);
   const [roles, setRoles] = useState<HrRole[]>([]);
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
