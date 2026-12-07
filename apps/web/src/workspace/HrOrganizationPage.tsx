@@ -35,9 +35,6 @@ export function HrOrganizationPage() {
     createLocation,
     renameLocation,
     deleteLocation,
-    createJobMaster,
-    renameJobMaster,
-    deleteJobMaster,
     createTeam,
   } = useWorkforceApi();
   const [org, setOrg] = useState<HrOrg | null>(null);
@@ -574,6 +571,7 @@ function MasterBoard({
   run: (action: () => Promise<void>) => Promise<boolean>;
   onReload: () => Promise<void>;
 }) {
+  const { createJobMaster, renameJobMaster, deleteJobMaster } = useWorkforceApi();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
