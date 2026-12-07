@@ -40,7 +40,6 @@ export function HrOrganizationPage() {
     deleteJobMaster,
     createTeam,
   } = useWorkforceApi();
-  const paths = useWorkforcePaths();
   const [org, setOrg] = useState<HrOrg | null>(null);
   const [employees, setEmployees] = useState<HrEmployee[]>([]);
   const [ready, setReady] = useState(false);
@@ -382,6 +381,7 @@ function DepartmentDetail({
   onDelete: () => Promise<void>;
   onCreateTeam: (input: { name: string; managerId?: string }) => Promise<void>;
 }) {
+  const paths = useWorkforcePaths();
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState('');
   const [addingTeam, setAddingTeam] = useState(false);
