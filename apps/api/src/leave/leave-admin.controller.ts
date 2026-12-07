@@ -247,6 +247,10 @@ export class LeaveCronController {
 
   @Get('cron')
   async cron(@Headers('authorization') authorization?: string) {
+    // Shared vercel.json schedules this on every API project; only production sets ALLOW_CRON.
+    if (process.env.ALLOW_CRON !== 'true') {
+      return { skipped: true, reason: 'ALLOW_CRON is not enabled on this deployment.' };
+    }
     const secret = process.env.CRON_SECRET;
     if (!secret || authorization !== `Bearer ${secret}`) {
       throw new ForbiddenException('Not allowed.');

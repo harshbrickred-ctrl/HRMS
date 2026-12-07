@@ -10,9 +10,10 @@
 
 ### 1.1 Environment warning
 
-The web dev server (`http://localhost:5173`) proxies `/api` to the **production API**
-(`https://peopleos-api.vercel.app` — see `apps/web/vite.config.ts`). Testing here writes to live data.
-Use a throwaway test employee and clean up afterwards.
+Local Vite (`http://localhost:5173`) proxies `/api` to the **local** Nest API (`http://127.0.0.1:3000` —
+see `apps/web/vite.config.ts`). Deployed web apps talk to their paired API host; see
+[38-vercel-dual-deploy.md](38-vercel-dual-deploy.md). Do not point a local session at production
+unless you intentionally set `VITE_API_BASE_URL`.
 
 ### 1.2 Logins and roles
 

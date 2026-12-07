@@ -1,7 +1,12 @@
 const ACCESS_KEY = 'peopleos_access';
 const REFRESH_KEY = 'peopleos_refresh';
 
-/** Local Vite proxies `/api`; production web talks to the API host directly. */
+/** Local Vite proxies `/api`; deployed web talks to its paired API host. */
+const API_HOST_BY_WEB_HOST: Record<string, string> = {
+  'peopleos.vercel.app': 'https://peopleos-api.vercel.app',
+  'peopleos-dev.vercel.app': 'https://peopleos-api-dev.vercel.app',
+};
+
 function resolveApiBase() {
   const configured = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
   if (configured) return configured.replace(/\/$/, '');
@@ -9,7 +14,8 @@ function resolveApiBase() {
     const host = window.location.hostname;
     if (host === 'localhost' || host === '127.0.0.1') return '';
     if (host.includes('peopleos-api')) return '';
-    if (host.endsWith('vercel.app')) return 'https://peopleos-api.vercel.app';
+    const mapped = API_HOST_BY_WEB_HOST[host];
+    if (mapped) return mapped;
   }
   return '';
 }

@@ -8,6 +8,8 @@ import { AppModule } from './app.module';
 
 setDefaultResultOrder('ipv4first');
 
+const WEB_HOSTS = new Set(['peopleos.vercel.app', 'peopleos-dev.vercel.app']);
+
 function allowedOrigin(origin?: string) {
   if (!origin) return true;
   const configured = process.env.WEB_ORIGIN?.trim();
@@ -17,10 +19,7 @@ function allowedOrigin(origin?: string) {
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
   try {
     const host = new URL(origin).hostname.toLowerCase();
-    if (host === 'peopleos.vercel.app') return true;
-    if (host.endsWith('.vercel.app') && host.includes('peopleos') && !host.includes('peopleos-api')) {
-      return true;
-    }
+    if (WEB_HOSTS.has(host)) return true;
   } catch {
     /* ignore invalid Origin */
   }
